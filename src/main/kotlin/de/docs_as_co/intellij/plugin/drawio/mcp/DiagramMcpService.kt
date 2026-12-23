@@ -1,11 +1,9 @@
 package de.docs_as_co.intellij.plugin.drawio.mcp
 
-import com.intellij.ide.plugins.PluginManagerCore
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.diagnostic.Logger
-import com.intellij.openapi.extensions.PluginId
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.vfs.VirtualFile
 import de.docs_as_co.intellij.plugin.drawio.editor.DiagramsEditor
@@ -299,7 +297,8 @@ class DiagramMcpService : Disposable {
 
         /** Version of the installed plugin, as reported in the MCP serverInfo. */
         val pluginVersion: String
-            get() = PluginManagerCore.getPlugin(PluginId.getId(PLUGIN_ID))?.version ?: "unknown"
+            get() = DiagramMcpService::class.java.getResource("/de/docs_as_co/intellij/plugin/drawio/plugin-version.txt")
+                ?.readText()?.trim() ?: "unknown"
     }
 }
 

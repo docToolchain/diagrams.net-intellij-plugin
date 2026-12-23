@@ -22,6 +22,21 @@ plugins {
 group = properties("pluginGroup").get()
 version = properties("pluginVersion").get()
 
+// The plugin version as a resource, for the MCP serverInfo: the platform offers no public API to look it up.
+val generatePluginVersion by tasks.registering {
+    val version = project.version.toString()
+    val outputDir = layout.buildDirectory.dir("generated/plugin-version")
+    inputs.property("version", version)
+    outputs.dir(outputDir)
+    doLast {
+        outputDir.get().file("de/docs_as_co/intellij/plugin/drawio/plugin-version.txt").asFile.apply {
+            parentFile.mkdirs()
+            writeText(version)
+        }
+    }
+}
+sourceSets.main { resources.srcDir(generatePluginVersion) }
+
 // Configure project's dependencies
 repositories {
     mavenCentral()
