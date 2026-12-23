@@ -1,6 +1,9 @@
 package de.docs_as_co.intellij.plugin.drawio.editor
 
 import com.intellij.openapi.application.ApplicationManager
+import com.intellij.notification.NotificationAction
+import com.intellij.notification.NotificationGroupManager
+import com.intellij.notification.NotificationType
 import com.intellij.openapi.diagnostic.Logger
 import com.intellij.openapi.editor.colors.EditorColorsListener
 import com.intellij.openapi.editor.colors.EditorColorsManager
@@ -13,6 +16,10 @@ import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.Key
 import com.intellij.openapi.util.UserDataHolderBase
 import com.intellij.openapi.vfs.VirtualFile
+import com.intellij.openapi.vfs.VirtualFileManager
+import com.intellij.openapi.vfs.newvfs.BulkFileListener
+import com.intellij.openapi.vfs.newvfs.events.VFileContentChangeEvent
+import com.intellij.openapi.vfs.newvfs.events.VFileEvent
 import com.intellij.ui.JBColor
 import com.intellij.util.ui.UIUtil
 import com.jetbrains.rd.util.lifetime.LifetimeDefinition
@@ -20,6 +27,7 @@ import de.docs_as_co.intellij.plugin.drawio.settings.DiagramsApplicationSettings
 import de.docs_as_co.intellij.plugin.drawio.settings.DiagramsUiMode
 import de.docs_as_co.intellij.plugin.drawio.settings.DiagramsUiTheme
 import java.beans.PropertyChangeListener
+import java.util.concurrent.atomic.AtomicInteger
 import javax.swing.JComponent
 
 
@@ -40,12 +48,32 @@ class DiagramsEditor(private val project: Project, private val file: VirtualFile
 
     private var view :DiagramsWebView
 
+    /** Edits whose export/save is still in flight; an external change must not replace them. */
+    private val pendingSaves = AtomicInteger(0)
+
+    /** What this editor wrote last, to tell external changes from our own. */
+    @Volatile
+    private var lastSavedBytes: ByteArray? = null
+
     init {
 
         //subscribe to changes of the theme
         val settingsConnection = ApplicationManager.getApplication().messageBus.connect(this)
         settingsConnection.subscribe(EditorColorsManager.TOPIC, this)
         settingsConnection.subscribe(DiagramsApplicationSettings.SettingsChangedListener.TOPIC, this)
+        // Reload when another tool (e.g. "bausteinsicht watch") changes the file (#7)
+        settingsConnection.subscribe(VirtualFileManager.VFS_CHANGES, object : BulkFileListener {
+            override fun after(events: List<VFileEvent>) {
+                val external = events.firstOrNull {
+                    it is VFileContentChangeEvent && it.file == file && it.requestor !== this@DiagramsEditor
+                } ?: return
+                val origin = "requestor=${external.requestor?.javaClass?.name}, fromRefresh=${external.isFromRefresh}, fromSave=${external.isFromSave}"
+                LOG.info("External change of ${file.name} ($origin), mode=${externalChangeMode()}")
+                if (externalChangeMode() != ExternalChangeMode.OFF) {
+                    ApplicationManager.getApplication().invokeLater { onExternalChange(origin) }
+                }
+            }
+        })
 
         view = DiagramsWebView(lifetime, uiThemeFromConfig().key, uiModeFromConfig().key)
         initView()
@@ -90,21 +118,22 @@ class DiagramsEditor(private val project: Project, private val file: VirtualFile
 
         view.xmlContent.advise(lifetime) { xml ->
             if (xml !== null) {
+                pendingSaves.incrementAndGet()
                 val isSVGFile = file.name.endsWith(".svg")
                 val isPNGFile = file.name.endsWith(".png")
                 if ( isSVGFile ) {
                     //ignore the xml payload and ask for an exported svg
                     view.exportSvg().then{ data: String ->
                         val content = xmlHeader + data
-                        saveFile(content.toByteArray(charset("utf-8")))
-                    }
+                        saveFile(content.toByteArray(charset("utf-8")), pending = true)
+                    }.onError { pendingSaves.decrementAndGet() }
                 } else if ( isPNGFile ) {
                     //ignore the xml payload and ask for an exported svg
                     view.exportPng().then { data: ByteArray ->
-                        saveFile(data)
-                    }
+                        saveFile(data, pending = true)
+                    }.onError { pendingSaves.decrementAndGet() }
                 } else {
-                    saveFile(xml.toByteArray(charset("utf-8")))
+                    saveFile(xml.toByteArray(charset("utf-8")), pending = true)
                 }
             }
         }
@@ -124,14 +153,70 @@ class DiagramsEditor(private val project: Project, private val file: VirtualFile
         }
     }
 
-    private fun saveFile(data: ByteArray) {
+    /** @param pending true if this save completes an edit counted in [pendingSaves] */
+    private fun saveFile(data: ByteArray, pending: Boolean = false) {
         ApplicationManager.getApplication().invokeLater {
-            ApplicationManager.getApplication().runWriteAction {
-                file.getOutputStream(this).use { outputStream ->
-                    outputStream.write(data)
-                    outputStream.flush()
+            try {
+                ApplicationManager.getApplication().runWriteAction {
+                    lastSavedBytes = data
+                    LOG.info("Saving ${file.name}: ${data.size} bytes")
+                    // The requestor marks the change as our own, see the VFS listener
+                    file.getOutputStream(this).use { outputStream ->
+                        outputStream.write(data)
+                        outputStream.flush()
+                    }
                 }
+            } finally {
+                if (pending) pendingSaves.decrementAndGet()
             }
+        }
+    }
+
+    /**
+     * The file was changed by someone else. Show the new content, unless an edit in this
+     * editor is still being saved: then keep it and tell the user instead of losing it.
+     */
+    private fun onExternalChange(origin: String) {
+        if (!file.isValid) return
+        val bytes = try {
+            file.contentsToByteArray()
+        } catch (e: Exception) {
+            LOG.warn("Cannot read externally changed file ${file.path}", e)
+            return
+        }
+        if (lastSavedBytes?.contentEquals(bytes) == true) return
+
+        if (pendingSaves.get() > 0) {
+            LOG.info("External change of ${file.name} ignored: an edit is still being saved")
+            NotificationGroupManager.getInstance().getNotificationGroup("DiagramsNet")
+                .createNotification(
+                    "${file.name} changed on disk while you were editing it",
+                    "Your edit is kept and will be saved. Close and reopen the diagram to see the version from disk.",
+                    NotificationType.WARNING
+                ).notify(project)
+            return
+        }
+
+        if (externalChangeMode() == ExternalChangeMode.NOTIFY) {
+            val notification = NotificationGroupManager.getInstance().getNotificationGroup("DiagramsNet")
+                .createNotification("${file.name} changed on disk", NotificationType.INFORMATION)
+            notification.addAction(NotificationAction.createSimpleExpiring("Reload from disk") {
+                if (file.isValid) reloadFromDisk(file.contentsToByteArray(), "user action after $origin")
+            })
+            notification.notify(project)
+            return
+        }
+        reloadFromDisk(bytes, origin)
+    }
+
+    private fun reloadFromDisk(bytes: ByteArray, origin: String) {
+        LOG.info("Reloading ${file.name} after an external change ($origin, ${bytes.size} bytes, last saved ${lastSavedBytes?.size ?: "none"})")
+        lastLoadedXml = null
+        lastSavedBytes = bytes
+        if (file.name.endsWith(".png")) {
+            view.loadPng(bytes, keepPage = true)
+        } else {
+            view.loadXmlLike(String(bytes, Charsets.UTF_8), keepPage = true)
         }
     }
     override fun getComponent(): JComponent {
@@ -177,6 +262,17 @@ class DiagramsEditor(private val project: Project, private val file: VirtualFile
             LOG.debug("MCP service unregistration failed (service may not be enabled)", e)
         }
         lifetimeDef.terminate(true)
+    }
+
+    private enum class ExternalChangeMode { OFF, NOTIFY, AUTO }
+
+    /**
+     * What to do when another tool changes the file (#7): off, notify (default: offer a reload)
+     * or auto (reload at once). Set via -Ddiagrams.net.externalChange or DIAGRAMS_NET_EXTERNAL_CHANGE.
+     */
+    private fun externalChangeMode(): ExternalChangeMode {
+        val value = System.getProperty("diagrams.net.externalChange") ?: System.getenv("DIAGRAMS_NET_EXTERNAL_CHANGE")
+        return ExternalChangeMode.entries.firstOrNull { it.name.equals(value?.trim(), ignoreCase = true) } ?: ExternalChangeMode.NOTIFY
     }
 
     override fun <T : Any?> getUserData(key: Key<T>): T? {
