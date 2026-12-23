@@ -1,15 +1,33 @@
-# To get started with Dependabot version updates, you'll need to specify which
-# package ecosystems to update and where the package manifests are located.
-# Please see the documentation for all configuration options:
-# https://help.github.com/github/administering-a-repository/configuration-options-for-dependency-updates
+# Dependabot version updates, see
+# https://docs.github.com/code-security/dependabot/working-with-dependabot/dependabot-options-reference
 
 version: 2
 updates:
-  - package-ecosystem: "gradle" # See documentation for possible values
-    directory: "/" # Location of package manifests
+  - package-ecosystem: "gradle"
+    directory: "/"
     schedule:
       interval: "daily"
+    # With the default of 5, the open PRs blocked all further Gradle updates for months.
+    open-pull-requests-limit: 10
+    groups:
+      # Kotlin, the IntelliJ Platform Gradle Plugin and the changelog plugin usually have to move together.
+      jetbrains-build:
+        patterns:
+          - "org.jetbrains.*"
+      jackson:
+        patterns:
+          - "com.fasterxml.jackson*"
+
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
       interval: "daily"
+    open-pull-requests-limit: 10
+
+  # The bundled diagrams.net (src/webview/drawio): every commit on its default branch is a release.
+  # draw.io releases several times a week, so check weekly.
+  - package-ecosystem: "gitsubmodule"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 1
