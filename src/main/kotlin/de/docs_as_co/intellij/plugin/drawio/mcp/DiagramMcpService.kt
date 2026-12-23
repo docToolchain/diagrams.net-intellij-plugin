@@ -140,6 +140,12 @@ class DiagramMcpService : Disposable {
             LOG.info("Server start already in progress")
             return false
         }
+        // Another start may have finished between the check above and the guard.
+        if (httpServer != null) {
+            starting.set(false)
+            LOG.info("Server already running on port $actualPort")
+            return false
+        }
 
         try {
             LOG.debug("startServer called, will start in background thread")
