@@ -81,7 +81,14 @@ The MCP server provides tools to list, view, and update diagrams programmaticall
 **Available MCP Tools:**
 - `list_diagrams` - List all open diagrams in the IDE
 - `get_diagram_by_id` - Get diagram content with **decoded, readable XML**
-- `update_diagram` - Update diagram content and save changes
+- `update_diagram` - Update diagram content and save changes (single-page diagrams only: it rewrites the file as one page)
+- `list_pages` - List the pages of an open diagram
+- `list_cells` - List the cells of one page compactly (id, parent, label, custom attributes, geometry, style)
+- `update_cells` - Change geometry, style, parent or label of existing cells on one page; other pages stay untouched
+- `add_cell` - Add a vertex to one page, optionally as `<object>` with custom attributes
+
+The cell tools work on the open editor: draw.io applies the change like a manual edit.
+It appears at once, can be undone, and is saved by the editor's autosave in draw.io's own format.
 
 **XML Decoding:**
 - Automatically decodes base64+zlib compressed diagram data

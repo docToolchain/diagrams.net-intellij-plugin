@@ -23,6 +23,18 @@ sealed class OutgoingMessage {
 
             val action = "export"
         }
+
+        /**
+         * Change and add cells on one page through draw.io's model API (handled in index.html),
+         * so the change is undoable and saved like a manual edit.
+         */
+        data class ApplyCells(
+            val pageId: String,
+            val changes: List<Map<String, Any?>>,
+            val addCells: List<Map<String, Any?>>,
+        ) : Request() {
+            val action = "pluginApplyCells"
+        }
     }
 
     sealed class Event : OutgoingMessage() {
@@ -34,7 +46,8 @@ sealed class OutgoingMessage {
             val action = "configure"
         }
 
-        data class Load(val xml: String, val autosave: Int) : Event() {
+        /** [pageId] selects the page to show after loading (handled in index.html, otherwise draw.io shows the first page). */
+        data class Load(val xml: String, val autosave: Int, val pageId: String? = null) : Event() {
             val action = "load"
         }
     }
@@ -50,6 +63,7 @@ data class DrawioConfig(val compressXml: Boolean?)
 @JsonSubTypes(
         JsonSubTypes.Type(value = IncomingMessage.Response.Export::class, name = "export"),
         JsonSubTypes.Type(value = IncomingMessage.Response.Ack::class, name = "response"),
+        JsonSubTypes.Type(value = IncomingMessage.Response.CellsApplied::class, name = "pluginCellsApplied"),
         JsonSubTypes.Type(value = IncomingMessage.Event.Load::class, name = "load"),
         JsonSubTypes.Type(value = IncomingMessage.Event.Initialized::class, name = "init"),
         JsonSubTypes.Type(value = IncomingMessage.Event.Save::class, name = "save"),
@@ -70,6 +84,9 @@ sealed class IncomingMessage {
         }
 
         data class Ack(override val requestId: String) : Response()
+
+        /** Result of [OutgoingMessage.Request.ApplyCells]; [error] is null on success. */
+        data class CellsApplied(override val requestId: String, val error: String? = null) : Response()
     }
 
     sealed class Event : IncomingMessage() {
