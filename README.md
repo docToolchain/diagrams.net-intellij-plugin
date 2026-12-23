@@ -100,10 +100,11 @@ The MCP server provides tools to list, view, and update diagrams programmaticall
 1. Open IntelliJ IDEA Settings (Preferences on macOS)
 2. Navigate to: **Settings → Tools → Diagrams.net Integration**
 3. Check: **Enable MCP Server**
-4. Configure: **MCP Server Port** (default: 8765)
+4. Configure: **MCP Server Port** (default: 8765, plus a per-IDE offset, see [Per-IDE Port Assignment](#per-ide-port-assignment))
 5. Click: **Apply** / **OK**
 
-The server will start automatically when enabled and a diagram file is open.
+Once enabled, the server starts together with the IDE (as soon as a project is open).
+No diagram needs to be open for clients to connect.
 
 #### 2. Configure Your MCP Client
 
@@ -165,6 +166,28 @@ Each JetBrains IDE type automatically gets a unique port to allow running multip
 | RubyMine | RM | 8770 |
 | CLion | CL | 8771 |
 | PhpStorm | PS | 8772 |
+
+The offset only applies while the settings keep the default port 8765.
+A port entered in the settings is used as-is, for every IDE.
+If the port is busy, the server falls back to the next free port (up to 9 ports higher); see below how to find the port actually in use.
+
+#### Finding the Port in Use
+
+- **Settings → Tools → Diagrams.net Integration** shows the server status with the actual port.
+- The IDE log (`idea.log`) contains a line `MCP server started successfully on port <port>`.
+- Terminals opened inside the IDE see it as `DIAGRAMS_NET_MCP_PORT_CURRENT`.
+
+#### Clients Outside the IDE
+
+`DIAGRAMS_NET_MCP_PORT_CURRENT` only exists in terminals opened inside the IDE.
+A client started elsewhere (e.g. a separate terminal) falls back to 8765, which only matches IntelliJ IDEA.
+Register one fixed entry per IDE instead, using the ports from the table above:
+
+```bash
+claude mcp add --transport http diagrams-net-idea http://localhost:8765/mcp
+claude mcp add --transport http diagrams-net-webstorm http://localhost:8766/mcp
+claude mcp add --transport http diagrams-net-pycharm http://localhost:8767/mcp
+```
 
 #### Environment Variables
 

@@ -184,7 +184,7 @@ class DiagramMcpHttpServer(private val port: Int, private val service: DiagramMc
             ),
             "serverInfo" to mapOf(
                 "name" to "diagrams-net-intellij",
-                "version" to "0.2.7"
+                "version" to DiagramMcpService.pluginVersion
             )
         )
 
