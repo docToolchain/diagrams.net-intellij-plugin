@@ -113,6 +113,17 @@
             })
         })();
 
+        // In embed mode draw.io keeps its "modified" flag set after every change, because the host
+        // never reports a save back. Its beforeunload handler then makes JCEF ask
+        // "Is it OK to leave/reload this page?" whenever a diagram tab is closed.
+        // The plugin writes every change to disk via the autosave event, so the question protects
+        // nothing: ignore every handler draw.io tries to install.
+        Object.defineProperty(window, "onbeforeunload", {
+            configurable: false,
+            get: () => null,
+            set: () => {},
+        });
+
         // https://www.diagrams.net/doc/faq/supported-url-parameters
         var urlParams = {
             embed: "1",
