@@ -121,6 +121,26 @@ class DiagramCellsTest {
     }
 
     @Test
+    fun rejectsParentCycles() {
+        val cells = DiagramCells.parseFile(file())
+        val before = cells.toXml()
+        // under its own child
+        val e = assertThrows(DiagramCells.CellException::class.java) {
+            cells.updateCells("view-context", listOf(DiagramCells.CellChange("context--shop", parent = "context--shop-title")))
+        }
+        assertTrue(e.message!!.contains("cycle"))
+        // two cells as each other's parents in one batch
+        assertThrows(DiagramCells.CellException::class.java) {
+            cells.updateCells("view-context", listOf(
+                DiagramCells.CellChange("context--shop", x = 1.0),
+                DiagramCells.CellChange("context--shop", parent = "e1"),
+                DiagramCells.CellChange("e1", parent = "context--shop"),
+            ))
+        }
+        assertEquals(before, cells.toXml())
+    }
+
+    @Test
     fun rejectsUnknownPage() {
         assertThrows(DiagramCells.CellException::class.java) {
             DiagramCells.parseFile(file()).listCells("missing")
