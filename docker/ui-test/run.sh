@@ -23,7 +23,9 @@ for version in ${versions//,/ }; do
   # Test report and IDE logs (idea.log, screenshots, UI hierarchy), to see what went wrong without entering the container.
   mkdir -p "/out/$version"
   cp -r build/reports/tests/testUi "/out/$version/report" 2>/dev/null || true
-  find "out/ide-tests/tests/IU-$version" -type d -name log -prune 2>/dev/null | while read -r log; do
+  # The directory is missing if the run failed before the IDE started (e.g. compilation, download).
+  [ -d "out/ide-tests/tests/IU-$version" ] || continue
+  find "out/ide-tests/tests/IU-$version" -type d -name log -prune | while read -r log; do
     mkdir -p "/out/$version/$(dirname "$log")" && cp -r "$log" "/out/$version/$log"
   done
 done

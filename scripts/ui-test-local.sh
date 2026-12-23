@@ -13,7 +13,8 @@ rm -rf "$out" && mkdir -p "$out"
 status=0
 for version in ${versions//,/ }; do
   echo "=== UI tests in IU-$version"
-  ./gradlew --console=plain testUi -PplatformVersion="$version" "$@" || status=1
+  # Started from `./gradlew uiTest`, the outer build still holds the locks of .gradle/, so use a cache directory of its own.
+  ./gradlew --console=plain --project-cache-dir "$PWD/build/ui-test-gradle" testUi -PplatformVersion="$version" "$@" || status=1
   mkdir -p "$out/$version"
   cp -r build/reports/tests/testUi "$out/$version/report" 2>/dev/null || true
 done
