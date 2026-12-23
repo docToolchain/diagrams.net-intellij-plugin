@@ -61,6 +61,13 @@ dependencies {
 
     // JUnit 4 for unit testing (required by IntelliJ Platform test framework)
     testImplementation("junit:junit:4.13.2")
+
+    // UI tests (src/testUi): IDE Starter and Driver are added by the IntelliJ Platform Gradle Plugin.
+    "testUiImplementation"(platform("org.junit:junit-bom:6.1.3"))
+    "testUiImplementation"("org.junit.jupiter:junit-jupiter")
+    "testUiRuntimeOnly"("org.junit.platform:junit-platform-launcher")
+    // Starter brings the JUnit Vintage engine, which needs JUnit 4.
+    "testUiRuntimeOnly"("junit:junit:4.13.2")
 }
 
 intellijPlatform {
@@ -151,6 +158,70 @@ java {
 tasks.test {
     // Use IntelliJ Platform test runner (JUnit 4 based)
     // Note: useJUnitPlatform() conflicts with IntelliJ Platform's test framework
+}
+
+// UI tests start a real IDE with the plugin and drive it through the Driver API.
+// `testUi` builds against platformVersion and runs the tests in that IDE.
+// `uiTest` repeats this for every IDE in uiTestPlatformVersions (by default the oldest supported and the newest),
+// in a container (Docker or Podman) on a virtual display if one is available, otherwise directly (IDE windows open).
+// Use -PuiTestContainer=false or DIAGRAMS_NET_UI_TEST_CONTAINER=false to always run them directly.
+tasks.named<Test>("testUi") {
+    testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
+    // Starter uses the IDE's own file system classes, which extend JDK internals.
+    jvmArgs("--add-exports=java.base/sun.nio.fs=ALL-UNNAMED", "--add-opens=java.base/sun.nio.fs=ALL-UNNAMED")
+    // Starter and Driver come in the platform version, so the tests run in that IDE.
+    systemProperty("ui.test.ide.build", properties("platformVersion").get())
+    outputs.upToDateWhen { false }
+}
+
+val uiTestContainerEnabled = properties("uiTestContainer")
+    .orElse(environment("DIAGRAMS_NET_UI_TEST_CONTAINER"))
+    .map { it.toBoolean() }
+    .getOrElse(true)
+val uiTestPlatformVersions = properties("uiTestPlatformVersions").orElse(properties("platformVersion"))
+
+/** The first container engine on the PATH that answers, or null. */
+fun containerEngine(): String? = listOf("docker", "podman").firstOrNull { engine ->
+    try {
+        ProcessBuilder(engine, "info").redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD)
+            .start().waitFor() == 0
+    } catch (e: java.io.IOException) {
+        false
+    }
+}
+
+tasks.register<Exec>("uiTestContainer") {
+    group = "verification"
+    description = "Runs the UI tests for every IDE in uiTestPlatformVersions in a container on a virtual display."
+    notCompatibleWithConfigurationCache("Picks the container engine at execution time")
+    commandLine("scripts/ui-test-container.sh")
+    environment("UI_TEST_PLATFORM_VERSIONS", uiTestPlatformVersions.get())
+    doFirst {
+        val engine = containerEngine() ?: throw GradleException("Neither Docker nor Podman is available")
+        environment("CONTAINER_ENGINE", engine)
+    }
+}
+
+tasks.register<Exec>("uiTestLocal") {
+    group = "verification"
+    description = "Runs the UI tests for every IDE in uiTestPlatformVersions directly; IDE windows open."
+    commandLine("scripts/ui-test-local.sh")
+    environment("UI_TEST_PLATFORM_VERSIONS", uiTestPlatformVersions.get())
+}
+
+tasks.register("uiTest") {
+    group = "verification"
+    description = "Runs the UI tests for every IDE in uiTestPlatformVersions, in a container if possible."
+    dependsOn(provider {
+        when {
+            !uiTestContainerEnabled -> "uiTestLocal"
+            containerEngine() != null -> "uiTestContainer"
+            else -> {
+                logger.lifecycle("No container engine available, running the UI tests directly")
+                "uiTestLocal"
+            }
+        }
+    })
 }
 
 // TEMPORARY: Workaround for JCEF out-of-process bug (IJPL-184288) causing blank canvas

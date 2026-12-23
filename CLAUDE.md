@@ -52,6 +52,13 @@ The build will fail with an error if the submodule is not initialized.
 
 # Run all checks (verification)
 ./gradlew check
+
+# Run the UI tests (src/testUi, IDE Starter + Driver) in every IDE of uiTestPlatformVersions (2026.2 and 2026.3.1),
+# in a Docker/Podman container if available, otherwise directly
+./gradlew uiTest
+./gradlew uiTest -PuiTestPlatformVersions=263.8311.190   # only in IntelliJ IDEA 2026.3.1
+# Always run them directly (an IDE window opens)
+./gradlew uiTest -PuiTestContainer=false   # or DIAGRAMS_NET_UI_TEST_CONTAINER=false
 ```
 
 ### Plugin-Specific Tasks
