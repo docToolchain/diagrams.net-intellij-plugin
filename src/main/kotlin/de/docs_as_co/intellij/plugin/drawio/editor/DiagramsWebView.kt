@@ -53,20 +53,20 @@ class DiagramsWebView(lifetime: Lifetime, uiTheme: String, uiMode: String) : Bas
         }
     }
 
-    fun loadXmlLike(xmlLike: String, pageId: String? = null): Promise<Unit> {
+    fun loadXmlLike(xmlLike: String, pageId: String? = null, keepPage: Boolean = false): Promise<Unit> {
         LOG.debug("loadXmlLike: Starting load, xml length=${xmlLike.length}")
         _xmlContent.set(null) // xmlLike is not xml
         _loadCompletePromise = AsyncPromise()
-        send(OutgoingMessage.Event.Load(xmlLike, 1, pageId))
+        send(OutgoingMessage.Event.Load(xmlLike, 1, pageId, keepPage.takeIf { it }))
         LOG.debug("loadXmlLike: Load event sent, promise created")
         return _loadCompletePromise!!
     }
 
-    fun loadPng(payload: ByteArray): Promise<Unit> {
+    fun loadPng(payload: ByteArray, keepPage: Boolean = false): Promise<Unit> {
         _xmlContent.set(null) // xmlLike is not xml
         _loadCompletePromise = AsyncPromise()
         val xmlLike = "data:image/png;base64," + Base64.getEncoder().encodeToString(payload)
-        send(OutgoingMessage.Event.Load(xmlLike, 1))
+        send(OutgoingMessage.Event.Load(xmlLike, 1, null, keepPage.takeIf { it }))
         return _loadCompletePromise!!
     }
 

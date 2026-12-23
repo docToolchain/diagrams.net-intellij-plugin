@@ -46,8 +46,11 @@ sealed class OutgoingMessage {
             val action = "configure"
         }
 
-        /** [pageId] selects the page to show after loading (handled in index.html, otherwise draw.io shows the first page). */
-        data class Load(val xml: String, val autosave: Int, val pageId: String? = null) : Event() {
+        /**
+         * [pageId] selects the page to show after loading; [keepPage] keeps the page shown before
+         * (both handled in index.html, otherwise draw.io shows the first page).
+         */
+        data class Load(val xml: String, val autosave: Int, val pageId: String? = null, val keepPage: Boolean? = null) : Event() {
             val action = "load"
         }
     }

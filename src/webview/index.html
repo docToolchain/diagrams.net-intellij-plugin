@@ -110,6 +110,8 @@
                     if (parsed && parsed.action === "load" && parsed.pageId) {
                         urlParams["page-id"] = parsed.pageId;
                     }
+                    // Picked up by the setFileData patch below
+                    window.drawioPluginKeepPage = !!(parsed && parsed.action === "load" && parsed.keepPage);
                     // Plugin's own message (MCP cell tools): handled here, draw.io doesn't know it
                     if (parsed && parsed.action === "pluginApplyCells") {
                         window.drawioPluginApplyCells(parsed);
@@ -387,10 +389,14 @@
             }
         };
 
-        // Remember the editor for drawioPluginApplyCells
+        // Reloading changed content (e.g. after an external change) keeps the page that is shown
         patchFn(EditorUi.prototype, "setFileData", function (old) {
             return function (...args) {
-                window.drawioPluginUi = this;
+                window.drawioPluginUi = this; // used by drawioPluginApplyCells
+                if (window.drawioPluginKeepPage && this.currentPage != null) {
+                    urlParams["page-id"] = this.currentPage.getId();
+                }
+                window.drawioPluginKeepPage = false;
                 return old.apply(this, args);
             };
         });
