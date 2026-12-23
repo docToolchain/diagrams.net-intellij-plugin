@@ -113,6 +113,17 @@ class DiagramCells private constructor(private val doc: Document) {
             if (change.parent != null && change.parent !in byId) throw CellException("Parent not found on page '$page': ${change.parent}")
             if (change.parent == change.id) throw CellException("A cell cannot be its own parent: ${change.id}")
         }
+        // The parents after all changes must not form a cycle; draw.io's ancestor checks would hang on one.
+        val parents = byId.mapValues { (_, node) -> mxCellOf(node).getAttribute("parent") }.toMutableMap()
+        for (change in changes) change.parent?.let { parents[change.id] = it }
+        for (change in changes.filter { it.parent != null }) {
+            val seen = mutableSetOf(change.id)
+            var current = parents[change.id]
+            while (!current.isNullOrEmpty()) {
+                if (!seen.add(current)) throw CellException("Moving ${change.id} would create a parent cycle via $current")
+                current = parents[current]
+            }
+        }
         for (change in changes) {
             val node = byId.getValue(change.id)
             val cell = mxCellOf(node)
