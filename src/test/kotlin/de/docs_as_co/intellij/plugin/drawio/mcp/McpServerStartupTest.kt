@@ -92,6 +92,19 @@ class McpServerStartupTest : BasePlatformTestCase() {
         assertEquals(expected, serverInfo["version"])
     }
 
+    fun testCellToolsAreListedAndRejectUnknownDiagrams() {
+        runBlocking { McpServerStartupActivity().execute(project) }
+        waitUntilRunning()
+
+        val tools = post(port, """{"jsonrpc":"2.0","id":2,"method":"tools/list"}""")
+        for (name in listOf("list_pages", "list_cells", "update_cells", "add_cell")) {
+            assertTrue("Tool $name missing", tools.contains("\"$name\""))
+        }
+
+        val call = post(port, """{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"list_cells","arguments":{"id":"nope","page":"p"}}}""")
+        assertTrue(call, call.contains("\"isError\":true") && call.contains("Diagram not found"))
+    }
+
     private fun waitUntilRunning(): DiagramMcpService {
         val service = DiagramMcpService.instance
         val deadline = System.currentTimeMillis() + 10_000

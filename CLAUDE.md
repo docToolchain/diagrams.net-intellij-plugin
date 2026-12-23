@@ -211,6 +211,7 @@ The plugin exposes an MCP (Model Context Protocol) server for LLM interaction wi
 - `list_diagrams` - List all open diagrams
 - `get_diagram_by_id` - Get diagram content with decoded XML
 - `update_diagram` - Update diagram content and save
+- `list_pages`, `list_cells`, `update_cells`, `add_cell` - Cell-level access to one page of an open diagram (`DiagramCells.kt`)
 
 ### Per-IDE Port Assignment
 
