@@ -184,8 +184,9 @@ object McpPortManager {
     fun getPortDescription(port: Int): String {
         val productCode = getProductCode()
         val offset = getProductOffset()
-        val basePort = port - offset
-        return "Port $port (${getProductName(productCode)}, base=$basePort, offset=$offset)"
+        // Do not derive a "base" port here: a user-configured port is used without offset,
+        // so port - offset would be misleading.
+        return "Port $port (${getProductName(productCode)}, offset for the default port: $offset)"
     }
 
     /**
