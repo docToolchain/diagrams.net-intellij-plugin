@@ -1,14 +1,17 @@
 package de.docs_as_co.intellij.plugin.drawio.mcp
 
+import com.intellij.ide.plugins.PluginManagerCore
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.diagnostic.Logger
+import com.intellij.openapi.extensions.PluginId
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.vfs.VirtualFile
 import de.docs_as_co.intellij.plugin.drawio.editor.DiagramsEditor
 import de.docs_as_co.intellij.plugin.drawio.settings.DiagramsApplicationSettings
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Application-level service that manages the MCP HTTP server and tracks open diagram editors.
@@ -18,23 +21,33 @@ class DiagramMcpService : Disposable {
     private val LOG = Logger.getInstance(DiagramMcpService::class.java)
 
     private val openEditors = ConcurrentHashMap<String, DiagramEditorReference>()
+    @Volatile
     private var httpServer: DiagramMcpHttpServer? = null
+    @Volatile
     private var actualPort: Int = 0
+    private val starting = AtomicBoolean(false)
 
     init {
         LOG.info("DiagramMcpService initializing")
         // Clear any inherited port env var - only set it when server actually starts
         McpPortManager.clearCurrentPort()
 
-        // Start server if enabled in settings
+        ensureStartedIfEnabled()
+        LOG.info("DiagramMcpService initialized")
+    }
+
+    /**
+     * Start the server if it is enabled in the settings and not running (or starting) yet.
+     * Called at project startup (see [McpServerStartupActivity]) and when the service is created.
+     */
+    fun ensureStartedIfEnabled() {
         val settings = DiagramsApplicationSettings.instance.getDiagramsSettings()
         // Calculate effective port based on IDE product type
         val effectivePort = McpPortManager.calculatePort(settings.mcpServerPort)
         LOG.info("MCP server enabled: ${settings.mcpServerEnabled}, settings port: ${settings.mcpServerPort}, effective port: $effectivePort (${McpPortManager.getProductCode()})")
-        if (settings.mcpServerEnabled) {
+        if (settings.mcpServerEnabled && !isServerRunning()) {
             startServer(effectivePort)
         }
-        LOG.info("DiagramMcpService initialized")
     }
 
     /**
@@ -121,6 +134,12 @@ class DiagramMcpService : Disposable {
             LOG.warn("Server already running on port $actualPort")
             return false
         }
+        // Several projects may trigger a start at the same time; only the first one wins.
+        // Without this guard, a second start would find the port busy and bind a fallback port.
+        if (!starting.compareAndSet(false, true)) {
+            LOG.info("Server start already in progress")
+            return false
+        }
 
         try {
             LOG.debug("startServer called, will start in background thread")
@@ -164,11 +183,14 @@ class DiagramMcpService : Disposable {
                     }
                 } catch (e: Exception) {
                     LOG.error("Failed to start MCP server in background thread", e)
+                } finally {
+                    starting.set(false)
                 }
             }.start()
 
             return true
         } catch (e: Exception) {
+            starting.set(false)
             LOG.error("Failed to start MCP server", e)
             return false
         }
@@ -270,8 +292,14 @@ class DiagramMcpService : Disposable {
     }
 
     companion object {
+        const val PLUGIN_ID = "de.docs_as_co.intellij.plugin.diagramsnet"
+
         val instance: DiagramMcpService
             get() = ApplicationManager.getApplication().getService(DiagramMcpService::class.java)
+
+        /** Version of the installed plugin, as reported in the MCP serverInfo. */
+        val pluginVersion: String
+            get() = PluginManagerCore.getPlugin(PluginId.getId(PLUGIN_ID))?.version ?: "unknown"
     }
 }
 
