@@ -357,9 +357,14 @@ tasks.register<Exec>("runTestIde") {
             File(configDir, it).mkdirs()
         }
 
-        // Clear plugin cache in system directory to force fresh plugin loading
+        // -PcleanPlugins=true removes ALL plugins of the test IDE (old behaviour).
+        // By default only this plugin is replaced, so plugins installed into the test IDE survive.
+        val cleanPlugins = properties("cleanPlugins").getOrElse("false").toBoolean()
+
+        // system/plugins holds downloaded plugins that are installed at the next start,
+        // so only clear it together with the plugins
         val pluginCache = File(configDir, "system/plugins")
-        if (pluginCache.exists()) {
+        if (cleanPlugins && pluginCache.exists()) {
             println("Clearing plugin cache...")
             pluginCache.deleteRecursively()
         }
@@ -399,8 +404,14 @@ tasks.register<Exec>("runTestIde") {
             -Didea.plugins.path=${configDir.absolutePath}/plugins
         """.trimIndent() + "\n")
 
-        // Clean plugins directory completely to avoid conflicts with marketplace version
-        pluginsDir.listFiles()?.forEach { it.deleteRecursively() }
+        // Remove this plugin (incl. leftovers of older versions, e.g. a marketplace install),
+        // or all plugins with -PcleanPlugins=true
+        pluginsDir.listFiles()
+            ?.filter { cleanPlugins || it.name.startsWith("diagrams.net-intellij-plugin") }
+            ?.forEach {
+                println("Removing plugin: ${it.name}")
+                it.deleteRecursively()
+            }
 
         // Install built plugin
         val pluginZip = fileTree(layout.buildDirectory.dir("distributions")) {
