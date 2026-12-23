@@ -77,6 +77,7 @@ class DiagramsEditor(private val project: Project, private val file: VirtualFile
     }
 
     private fun initView() {
+        lastLoadedXml = null // (re)loaded from disk
         view.initialized().then {
             if (file.name.endsWith(".png")) {
                 val payload = file.inputStream.readBytes()
@@ -204,6 +205,16 @@ class DiagramsEditor(private val project: Project, private val file: VirtualFile
     }
 
     /**
+     * Content last loaded via [updateAndSaveXmlContent]. A load resets [getXmlContent] to null
+     * until the next edit, and the file on disk may lag behind (SVG/PNG export is asynchronous).
+     */
+    @Volatile
+    private var lastLoadedXml: String? = null
+
+    /** The newest known content: the last edit in the editor, else the last MCP load, else null. */
+    fun getCurrentXml(): String? = view.xmlContent.value ?: lastLoadedXml
+
+    /**
      * Update the diagram with new XML content.
      * @param xml The new XML content
      * @return Promise that completes when the content is loaded
@@ -214,15 +225,17 @@ class DiagramsEditor(private val project: Project, private val file: VirtualFile
      * Update the diagram with new XML content and save it to the file.
      * This method loads the XML and then triggers a save operation.
      * @param xml The new XML content
+     * @param pageId The page to show after loading (null: draw.io default, the first page)
      */
-    fun updateAndSaveXmlContent(xml: String) {
+    fun updateAndSaveXmlContent(xml: String, pageId: String? = null) {
         val isSVGFile = file.name.endsWith(".svg")
         val isPNGFile = file.name.endsWith(".png")
 
         LOG.info("updateAndSaveXmlContent: Starting update for file ${file.name}, isSVG=$isSVGFile, isPNG=$isPNGFile")
+        lastLoadedXml = xml
 
         // Load the XML and wait for the webview to finish loading
-        view.loadXmlLike(xml).then {
+        view.loadXmlLike(xml, pageId).then {
             LOG.info("updateAndSaveXmlContent: Load complete, now exporting/saving")
             // Now that the content is loaded, trigger the appropriate save operation
             if (isSVGFile) {
@@ -243,6 +256,13 @@ class DiagramsEditor(private val project: Project, private val file: VirtualFile
             }
         }
     }
+
+    /**
+     * Change and add cells on one page inside the editor (undoable, saved by the normal autosave).
+     * @return promise of an error message, or null on success
+     */
+    fun applyCells(pageId: String, changes: List<Map<String, Any?>>, addCells: List<Map<String, Any?>>) =
+        view.applyCells(pageId, changes, addCells)
 
     /**
      * Get the editor ID.
