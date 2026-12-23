@@ -53,6 +53,7 @@
              The PNG template is binary and copied directly, so it needs no registration. -->
         <internalFileTemplate name="xml" />
         <internalFileTemplate name="editable-svg" />
+        <postStartupActivity implementation="de.docs_as_co.intellij.plugin.drawio.mcp.McpServerStartupActivity" />
     </extensions>
 
     <actions>

@@ -214,6 +214,7 @@ class McpPortManagerTest {
         // Then
         assertTrue("Description should contain port", description.contains("8765"))
         assertTrue("Description should contain 'Port'", description.contains("Port"))
+        assertFalse("Description must not claim a base port", description.contains("base="))
     }
 
     // ========== Tests for DEFAULT_BASE_PORT constant ==========
