@@ -53,11 +53,11 @@ class DiagramsWebView(lifetime: Lifetime, uiTheme: String, uiMode: String) : Bas
         }
     }
 
-    fun loadXmlLike(xmlLike: String): Promise<Unit> {
+    fun loadXmlLike(xmlLike: String, pageId: String? = null): Promise<Unit> {
         LOG.debug("loadXmlLike: Starting load, xml length=${xmlLike.length}")
         _xmlContent.set(null) // xmlLike is not xml
         _loadCompletePromise = AsyncPromise()
-        send(OutgoingMessage.Event.Load(xmlLike, 1))
+        send(OutgoingMessage.Event.Load(xmlLike, 1, pageId))
         LOG.debug("loadXmlLike: Load event sent, promise created")
         return _loadCompletePromise!!
     }
@@ -76,6 +76,15 @@ class DiagramsWebView(lifetime: Lifetime, uiTheme: String, uiMode: String) : Bas
             _initializedPromise = AsyncPromise()
             onThemeChanged.run()
         }
+    }
+
+    /** Apply cell changes in the editor; the promise yields an error message, or null on success. */
+    fun applyCells(pageId: String, changes: List<Map<String, Any?>>, addCells: List<Map<String, Any?>>): Promise<String?> {
+        val result = AsyncPromise<String?>()
+        send(OutgoingMessage.Request.ApplyCells(pageId, changes, addCells)).then { response ->
+            result.setResult((response as IncomingMessage.Response.CellsApplied).error)
+        }
+        return result
     }
 
     fun exportSvg() : Promise<String> {
