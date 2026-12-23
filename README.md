@@ -69,6 +69,38 @@ Use the `runTestIde` task to run the plugin in an external IDE installation with
 
 This creates a separate config directory (`build/test-ide-pycharm/`) that won't interfere with your default IDE settings. See `CLAUDE.md` for more options.
 
+### How do I run the UI tests?
+
+The UI tests in `src/testUi` start a real IDE with the plugin and drive it through the [IDE Starter and Driver](https://github.com/JetBrains/intellij-community/tree/master/tools/intellij.tools.ide.starter.driver) frameworks.
+
+```bash
+./gradlew uiTest
+```
+
+`uiTest` runs them once per IDE listed in `uiTestPlatformVersions` (`gradle.properties`), each time with the plugin built against that IDE.
+By default these are the oldest supported release (IntelliJ IDEA 2026.2) and the newest one (IntelliJ IDEA 2026.3.1).
+To run them in other IDEs, pass comma-separated build numbers:
+
+```bash
+./gradlew uiTest -PuiTestPlatformVersions=263.8311.190
+```
+
+If Docker or Podman is available, `uiTest` runs the tests in a Linux container on a virtual display (`scripts/ui-test-container.sh`).
+No IDE window opens, and the test reports and IDE logs land in `build/ui-test/<build>/`.
+The first run downloads the container image, Gradle and the IDEs; they are cached in the container volumes `diagrams-net-ui-test-gradle` and `diagrams-net-ui-test-work`.
+
+Without a container engine, `uiTest` runs the tests directly (`scripts/ui-test-local.sh`), and IDE windows open.
+To always run them directly, switch the container off:
+
+```bash
+./gradlew uiTest -PuiTestContainer=false
+# or
+DIAGRAMS_NET_UI_TEST_CONTAINER=false ./gradlew uiTest
+```
+
+`./gradlew testUi` runs the tests directly in the IDE given by `platformVersion` only.
+`./gradlew build` and `./gradlew check` do not run the UI tests.
+
 ## MCP Integration (Model Context Protocol)
 
 This plugin exposes a Model Context Protocol (MCP) server that allows AI assistants like Claude to interact with diagrams in your IDE.
