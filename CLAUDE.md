@@ -92,6 +92,9 @@ The `runTestIde` task runs an external IDE installation with fully isolated test
 # Clean config before running (removes cached state)
 ./gradlew runTestIde -PtestIdePath="$HOME/Applications/PyCharm.app" -PcleanConfig=true
 
+# Also remove plugins installed into the test IDE (by default only this plugin is replaced)
+./gradlew runTestIde -PtestIdePath="$HOME/Applications/PyCharm.app" -PcleanPlugins=true
+
 # Synchronous mode (for debugging, keeps Gradle running)
 ./gradlew runTestIde -PtestIdePath="$HOME/Applications/PyCharm.app" -Pdetached=false
 ```
