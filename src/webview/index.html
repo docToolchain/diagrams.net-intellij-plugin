@@ -103,6 +103,21 @@
             });
 
             host.addMessageListener((msg) => {
+                // A load may name the page to show (e.g. after an MCP cell update),
+                // otherwise draw.io would jump to the first page
+                try {
+                    const parsed = typeof msg === "string" ? JSON.parse(msg) : msg;
+                    if (parsed && parsed.action === "load" && parsed.pageId) {
+                        urlParams["page-id"] = parsed.pageId;
+                    }
+                    // Plugin's own message (MCP cell tools): handled here, draw.io doesn't know it
+                    if (parsed && parsed.action === "pluginApplyCells") {
+                        window.drawioPluginApplyCells(parsed);
+                        return;
+                    }
+                } catch (e) {
+                    // not JSON: leave it to draw.io
+                }
                 // Emit messages with faked source, so that drawio handles the payload.
                 // If we don't do this, `evt.source === window.opener` will fail
                 // and drawio ignores the message.
@@ -112,6 +127,17 @@
                 window.dispatchEvent(fakedEvt);
             })
         })();
+
+        // In embed mode draw.io keeps its "modified" flag set after every change, because the host
+        // never reports a save back. Its beforeunload handler then makes JCEF ask
+        // "Is it OK to leave/reload this page?" whenever a diagram tab is closed.
+        // The plugin writes every change to disk via the autosave event, so the question protects
+        // nothing: ignore every handler draw.io tries to install.
+        Object.defineProperty(window, "onbeforeunload", {
+            configurable: false,
+            get: () => null,
+            set: () => {},
+        });
 
         // https://www.diagrams.net/doc/faq/supported-url-parameters
         var urlParams = {
@@ -266,6 +292,108 @@
         }
 
         host.log("Document loaded, patching prototypes");
+
+        // MCP cell tools: change and add cells through draw.io's model API, so the change
+        // is undoable and saved by the normal autosave like a manual edit.
+        window.drawioPluginApplyCells = function (msg) {
+            const reply = (error) => host.sendMessage({
+                event: "pluginCellsApplied",
+                requestId: msg.requestId,
+                error: error || null,
+            });
+            try {
+                const ui = window.drawioPluginUi;
+                if (ui == null) {
+                    return reply("The editor is not ready yet");
+                }
+                if (msg.pageId && ui.pages != null &&
+                    (ui.currentPage == null || ui.currentPage.getId() !== msg.pageId)) {
+                    const page = ui.getPageById(msg.pageId);
+                    if (page == null) {
+                        return reply("Page not found: " + msg.pageId);
+                    }
+                    ui.selectPage(page);
+                }
+                const model = ui.editor.graph.getModel();
+                const changes = msg.changes || [];
+                const addCells = msg.addCells || [];
+
+                // Validate everything first: all or nothing
+                for (const c of changes) {
+                    if (model.getCell(c.id) == null) return reply("Cell not found: " + c.id);
+                    if (c.parent != null && model.getCell(c.parent) == null) return reply("Parent not found: " + c.parent);
+                }
+                for (const a of addCells) {
+                    if (model.getCell(a.id) != null) return reply("Cell id already exists: " + a.id);
+                    if (model.getCell(a.parent) == null) return reply("Parent not found: " + a.parent);
+                }
+
+                model.beginUpdate();
+                try {
+                    for (const c of changes) {
+                        const cell = model.getCell(c.id);
+                        if (c.x != null || c.y != null || c.width != null || c.height != null) {
+                            const old = model.getGeometry(cell);
+                            const geo = old != null ? old.clone() : new mxGeometry();
+                            if (c.x != null) geo.x = c.x;
+                            if (c.y != null) geo.y = c.y;
+                            if (c.width != null) geo.width = c.width;
+                            if (c.height != null) geo.height = c.height;
+                            model.setGeometry(cell, geo);
+                        }
+                        if (c.style != null || c.styleUpdates != null) {
+                            let style = c.style != null ? c.style : (model.getStyle(cell) || "");
+                            for (const [key, value] of Object.entries(c.styleUpdates || {})) {
+                                style = mxUtils.setStyle(style, key, value); // null removes the key
+                            }
+                            model.setStyle(cell, style);
+                        }
+                        if (c.parent != null && model.getParent(cell) !== model.getCell(c.parent)) {
+                            model.add(model.getCell(c.parent), cell);
+                        }
+                        if (c.label != null) {
+                            const value = model.getValue(cell);
+                            if (mxUtils.isNode(value)) {
+                                const node = value.cloneNode(true);
+                                node.setAttribute("label", c.label);
+                                model.setValue(cell, node);
+                            } else {
+                                model.setValue(cell, c.label);
+                            }
+                        }
+                    }
+                    for (const a of addCells) {
+                        let value = a.label || "";
+                        const attributes = a.attributes || {};
+                        if (Object.keys(attributes).length > 0) {
+                            const node = mxUtils.createXmlDocument().createElement("object");
+                            node.setAttribute("label", value);
+                            for (const [key, attr] of Object.entries(attributes)) {
+                                node.setAttribute(key, attr);
+                            }
+                            value = node;
+                        }
+                        const cell = new mxCell(value, new mxGeometry(a.x, a.y, a.width, a.height), a.style || "");
+                        cell.vertex = true;
+                        cell.id = a.id;
+                        model.add(model.getCell(a.parent), cell);
+                    }
+                } finally {
+                    model.endUpdate();
+                }
+                reply(null);
+            } catch (e) {
+                reply(String((e && e.message) || e));
+            }
+        };
+
+        // Remember the editor for drawioPluginApplyCells
+        patchFn(EditorUi.prototype, "setFileData", function (old) {
+            return function (...args) {
+                window.drawioPluginUi = this;
+                return old.apply(this, args);
+            };
+        });
 
         patchFn(Menus.prototype, "addSubmenu", function (old) {
             return function (...args) {

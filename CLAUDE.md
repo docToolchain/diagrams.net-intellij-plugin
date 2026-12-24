@@ -92,6 +92,9 @@ The `runTestIde` task runs an external IDE installation with fully isolated test
 # Clean config before running (removes cached state)
 ./gradlew runTestIde -PtestIdePath="$HOME/Applications/PyCharm.app" -PcleanConfig=true
 
+# Also remove plugins installed into the test IDE (by default only this plugin is replaced)
+./gradlew runTestIde -PtestIdePath="$HOME/Applications/PyCharm.app" -PcleanPlugins=true
+
 # Synchronous mode (for debugging, keeps Gradle running)
 ./gradlew runTestIde -PtestIdePath="$HOME/Applications/PyCharm.app" -Pdetached=false
 ```
@@ -208,6 +211,7 @@ The plugin exposes an MCP (Model Context Protocol) server for LLM interaction wi
 - `list_diagrams` - List all open diagrams
 - `get_diagram_by_id` - Get diagram content with decoded XML
 - `update_diagram` - Update diagram content and save
+- `list_pages`, `list_cells`, `update_cells`, `add_cell` - Cell-level access to one page of an open diagram (`DiagramCells.kt`)
 
 ### Per-IDE Port Assignment
 

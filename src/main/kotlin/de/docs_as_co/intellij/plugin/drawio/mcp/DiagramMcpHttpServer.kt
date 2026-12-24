@@ -1,6 +1,7 @@
 package de.docs_as_co.intellij.plugin.drawio.mcp
 
 import com.google.gson.Gson
+import com.google.gson.GsonBuilder
 import com.google.gson.JsonObject
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.diagnostic.Logger
@@ -9,6 +10,8 @@ import java.io.IOException
 import java.net.URLDecoder
 import java.net.URLEncoder
 import java.util.Base64
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import java.util.zip.Deflater
 import java.util.zip.Inflater
 
@@ -32,6 +35,8 @@ object JsonRpcError {
 class DiagramMcpHttpServer(private val port: Int, private val service: DiagramMcpService) : NanoHTTPD("127.0.0.1", port) {
     private val LOG = Logger.getInstance(DiagramMcpHttpServer::class.java)
     private val gson = Gson()
+    // Keeps "=" and "<" readable in styles and labels
+    private val cellGson = GsonBuilder().disableHtmlEscaping().create()
 
     init {
         LOG.info("DiagramMcpHttpServer initialized on port $port")
@@ -184,7 +189,7 @@ class DiagramMcpHttpServer(private val port: Int, private val service: DiagramMc
             ),
             "serverInfo" to mapOf(
                 "name" to "diagrams-net-intellij",
-                "version" to "0.2.7"
+                "version" to DiagramMcpService.pluginVersion
             )
         )
 
@@ -258,7 +263,7 @@ class DiagramMcpHttpServer(private val port: Int, private val service: DiagramMc
             )
         )
 
-        val result = mapOf("tools" to tools)
+        val result = mapOf("tools" to tools + CELL_TOOLS)
         return mcpSuccessResponse(id, result)
     }
 
@@ -284,6 +289,7 @@ class DiagramMcpHttpServer(private val port: Int, private val service: DiagramMc
             "list_diagrams" -> handleMcpListDiagrams(id)
             "get_diagram_by_id" -> handleMcpGetDiagram(id, arguments)
             "update_diagram" -> handleMcpUpdateDiagram(id, arguments)
+            "list_pages", "list_cells", "update_cells", "add_cell" -> handleCellTool(id, toolName, arguments)
             else -> mcpErrorResponse(id, JsonRpcError.INVALID_PARAMS, "Unknown tool: $toolName")
         }
     }
@@ -451,6 +457,142 @@ class DiagramMcpHttpServer(private val port: Int, private val service: DiagramMc
         )
         return mcpSuccessResponse(id, result)
     }
+
+    /**
+     * MCP tools list_pages, list_cells, update_cells, add_cell: work on single cells of one page
+     * of an OPEN diagram, so clients don't have to send the whole file.
+     */
+    private fun handleCellTool(id: Any?, toolName: String, arguments: JsonObject?): Response {
+        fun error(text: String) = mcpSuccessResponse(id, mapOf(
+            "content" to listOf(mapOf("type" to "text", "text" to text)),
+            "isError" to true
+        ))
+        fun ok(text: String) = mcpSuccessResponse(id, mapOf(
+            "content" to listOf(mapOf("type" to "text", "text" to text))
+        ))
+
+        val args = arguments ?: return error("Missing arguments")
+        val diagramId = args.optString("id") ?: return error("Missing required argument 'id'")
+        val editorRef = ApplicationManager.getApplication().runReadAction<DiagramEditorReference?> {
+            service.getEditor(diagramId)
+        } ?: return error("Diagram not found with ID: $diagramId (it must be open in the IDE, see list_diagrams)")
+        if (editorRef.file.name.endsWith(".png")) {
+            return error("The cell tools do not support PNG diagrams yet")
+        }
+
+        return try {
+            val cells = DiagramCells.parseFile(currentMxfile(editorRef))
+            when (toolName) {
+                "list_pages" -> ok(cellGson.toJson(cells.pages()))
+                "list_cells" -> {
+                    val page = cells.page(requiredString(args, "page"))
+                    ok(cellGson.toJson(mapOf("page" to page, "cells" to cells.listCells(page.id))))
+                }
+                "update_cells" -> {
+                    val page = cells.page(requiredString(args, "page"))
+                    val changes = args.getAsJsonArray("changes")
+                        ?: throw DiagramCells.CellException("Missing required argument 'changes'")
+                    val parsed = changes.map { element ->
+                        val c = element.asJsonObject
+                        DiagramCells.CellChange(
+                            id = c.get("id")?.asString ?: throw DiagramCells.CellException("Each change needs an 'id'"),
+                            x = c.optDouble("x"), y = c.optDouble("y"),
+                            width = c.optDouble("width"), height = c.optDouble("height"),
+                            style = c.optString("style"),
+                            styleUpdates = c.getAsJsonObject("styleUpdates")?.entrySet()?.associate { (k, v) ->
+                                k to (if (v.isJsonNull) null else v.asString)
+                            },
+                            parent = c.optString("parent"),
+                            label = c.optString("label"),
+                        )
+                    }
+                    cells.updateCells(page.id, parsed) // validates all changes (dry run)
+                    applyInEditor(editorRef, page.id, parsed.map { it.toMessage() }, emptyList())
+                    ok("Updated ${parsed.size} cell(s) on page '${page.name}' of ${editorRef.file.name}.")
+                }
+                "add_cell" -> {
+                    val page = cells.page(requiredString(args, "page"))
+                    val newCell = DiagramCells.NewCell(
+                        id = requiredString(args, "cellId"),
+                        parent = args.optString("parent") ?: "1",
+                        label = args.optString("label") ?: "",
+                        attributes = args.getAsJsonObject("attributes")?.entrySet()
+                            ?.associate { (k, v) -> k to v.asString } ?: emptyMap(),
+                        style = args.optString("style") ?: "",
+                        x = args.optDouble("x") ?: 0.0,
+                        y = args.optDouble("y") ?: 0.0,
+                        width = args.optDouble("width") ?: 120.0,
+                        height = args.optDouble("height") ?: 60.0,
+                    )
+                    cells.addCell(page.id, newCell) // validates (dry run)
+                    applyInEditor(editorRef, page.id, emptyList(), listOf(newCell.toMessage()))
+                    ok("Added cell '${newCell.id}' on page '${page.name}' of ${editorRef.file.name}.")
+                }
+                else -> error("Unknown tool: $toolName")
+            }
+        } catch (e: DiagramCells.CellException) {
+            error(e.message ?: "Invalid request")
+        } catch (e: Exception) {
+            LOG.warn("Cell tool $toolName failed", e)
+            error("$toolName failed: ${e.message}")
+        }
+    }
+
+    /**
+     * Let draw.io apply the changes in the open editor: undoable, and saved by the normal
+     * autosave, so the file is written in draw.io's own format (small diffs).
+     */
+    private fun applyInEditor(
+        editorRef: DiagramEditorReference,
+        pageId: String,
+        changes: List<Map<String, Any?>>,
+        addCells: List<Map<String, Any?>>,
+    ) {
+        val error = try {
+            editorRef.editor.applyCells(pageId, changes, addCells).blockingGet(10, TimeUnit.SECONDS)
+        } catch (e: TimeoutException) {
+            throw DiagramCells.CellException("The editor did not answer within 10 s; the change may not have been applied")
+        }
+        if (error != null) throw DiagramCells.CellException("The editor rejected the change: $error")
+    }
+
+    private fun DiagramCells.CellChange.toMessage(): Map<String, Any?> = linkedMapOf<String, Any?>("id" to id).apply {
+        x?.let { put("x", it) }
+        y?.let { put("y", it) }
+        width?.let { put("width", it) }
+        height?.let { put("height", it) }
+        style?.let { put("style", it) }
+        styleUpdates?.let { put("styleUpdates", it) }
+        parent?.let { put("parent", it) }
+        label?.let { put("label", it) }
+    }
+
+    private fun DiagramCells.NewCell.toMessage(): Map<String, Any?> = mapOf(
+        "id" to id, "parent" to parent, "label" to label, "attributes" to attributes,
+        "style" to style, "x" to x, "y" to y, "width" to width, "height" to height,
+    )
+
+    /** The newest content of an open diagram as mxfile XML. */
+    private fun currentMxfile(editorRef: DiagramEditorReference): String {
+        editorRef.editor.getCurrentXml()?.takeIf { it.trimStart().startsWith("<mxfile") }?.let { return it }
+        val raw = ApplicationManager.getApplication().runReadAction<String> {
+            editorRef.file.inputStream.reader().readText()
+        }
+        return if (editorRef.file.name.endsWith(".svg")) {
+            extractMxfileFromSvg(raw) ?: throw DiagramCells.CellException("No diagram data found in ${editorRef.file.name}")
+        } else {
+            raw
+        }
+    }
+
+    private fun requiredString(arguments: JsonObject?, name: String): String =
+        arguments?.optString(name) ?: throw DiagramCells.CellException("Missing required argument '$name'")
+
+    private fun JsonObject.optString(name: String): String? =
+        get(name)?.takeIf { !it.isJsonNull }?.asString
+
+    private fun JsonObject.optDouble(name: String): Double? =
+        get(name)?.takeIf { !it.isJsonNull }?.asDouble
 
     /**
      * Create a successful JSON-RPC response.
@@ -700,5 +842,97 @@ class DiagramMcpHttpServer(private val port: Int, private val service: DiagramMc
     fun stopServer() {
         stop()
         LOG.info("MCP HTTP server stopped")
+    }
+
+    companion object {
+        private fun prop(type: String, description: String) = mapOf("type" to type, "description" to description)
+        private val DIAGRAM_ID = prop("string", "The diagram ID (obtained from list_diagrams); the diagram must be open")
+        private val PAGE = prop("string", "Page id or page name (see list_pages)")
+
+        /** Tools for single cells of one page, so clients don't need the whole file. */
+        val CELL_TOOLS = listOf(
+            mapOf(
+                "name" to "list_pages",
+                "description" to "List the pages of an open diagram (id and name).",
+                "inputSchema" to mapOf(
+                    "type" to "object",
+                    "properties" to mapOf("id" to DIAGRAM_ID),
+                    "required" to listOf("id")
+                )
+            ),
+            mapOf(
+                "name" to "list_cells",
+                "description" to "List the cells of ONE page compactly: id, parent, label, type (vertex/edge/layer), " +
+                    "source/target for edges, custom attributes of <object> cells (e.g. bausteinsicht_id), x/y/width/height and style. " +
+                    "Coordinates of child cells are relative to their parent.",
+                "inputSchema" to mapOf(
+                    "type" to "object",
+                    "properties" to mapOf("id" to DIAGRAM_ID, "page" to PAGE),
+                    "required" to listOf("id", "page")
+                )
+            ),
+            mapOf(
+                "name" to "update_cells",
+                "description" to "Change existing cells on one page: geometry, style, parent or label. " +
+                    "All changes are applied together, or none if one is invalid. Other pages and attributes stay untouched. " +
+                    "draw.io applies the change in the open editor like a manual edit: shown at once, undoable, saved by autosave.",
+                "inputSchema" to mapOf(
+                    "type" to "object",
+                    "properties" to mapOf(
+                        "id" to DIAGRAM_ID,
+                        "page" to PAGE,
+                        "changes" to mapOf(
+                            "type" to "array",
+                            "items" to mapOf(
+                                "type" to "object",
+                                "properties" to mapOf(
+                                    "id" to prop("string", "Cell id (see list_cells)"),
+                                    "x" to prop("number", "New x (relative to the parent)"),
+                                    "y" to prop("number", "New y (relative to the parent)"),
+                                    "width" to prop("number", "New width"),
+                                    "height" to prop("number", "New height"),
+                                    "style" to prop("string", "Replaces the whole style string"),
+                                    "styleUpdates" to mapOf(
+                                        "type" to "object",
+                                        "description" to "Sets single style keys, e.g. {\"fillColor\": \"#dae8fc\", \"shadow\": \"1\"}; null removes a key",
+                                        "additionalProperties" to mapOf("type" to listOf("string", "null"))
+                                    ),
+                                    "parent" to prop("string", "New parent cell id"),
+                                    "label" to prop("string", "New label")
+                                ),
+                                "required" to listOf("id")
+                            )
+                        )
+                    ),
+                    "required" to listOf("id", "page", "changes")
+                )
+            ),
+            mapOf(
+                "name" to "add_cell",
+                "description" to "Add a vertex to one page. With attributes, the cell is stored as <object> carrying them " +
+                    "(e.g. bausteinsicht_id, bausteinsicht_kind).",
+                "inputSchema" to mapOf(
+                    "type" to "object",
+                    "properties" to mapOf(
+                        "id" to DIAGRAM_ID,
+                        "page" to PAGE,
+                        "cellId" to prop("string", "Id of the new cell (must not exist on the page)"),
+                        "parent" to prop("string", "Parent cell id (default: \"1\", the default layer)"),
+                        "label" to prop("string", "Label"),
+                        "attributes" to mapOf(
+                            "type" to "object",
+                            "description" to "Custom attributes, e.g. {\"bausteinsicht_id\": \"shop\"}",
+                            "additionalProperties" to mapOf("type" to "string")
+                        ),
+                        "style" to prop("string", "Style string"),
+                        "x" to prop("number", "x (default 0)"),
+                        "y" to prop("number", "y (default 0)"),
+                        "width" to prop("number", "Width (default 120)"),
+                        "height" to prop("number", "Height (default 60)")
+                    ),
+                    "required" to listOf("id", "page", "cellId")
+                )
+            )
+        )
     }
 }
