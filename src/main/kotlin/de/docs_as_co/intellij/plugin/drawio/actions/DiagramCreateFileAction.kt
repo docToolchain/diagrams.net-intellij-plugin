@@ -2,6 +2,7 @@ package de.docs_as_co.intellij.plugin.drawio.actions
 
 import com.intellij.ide.actions.CreateFileFromTemplateAction
 import com.intellij.ide.actions.CreateFileFromTemplateDialog
+import com.intellij.ide.fileTemplates.FileTemplateManager
 import com.intellij.openapi.fileTypes.FileTypeManager
 import com.intellij.openapi.project.DumbAware
 import com.intellij.openapi.project.Project
@@ -27,40 +28,35 @@ class DiagramCreateFileAction : CreateFileFromTemplateAction("diagrams.net File"
         return "diagrams.net File"
     }
 
+    /**
+     * Writes the template straight to disk, without a document, like DefaultCreateFromTemplateHandler for binary files.
+     * The diagram editor saves to disk directly, so an in-memory copy that the IDE still changes after creation
+     * (e.g. by reformatting the template) ends in a "File Cache Conflict" dialog at the first edit.
+     */
     @VisibleForTesting
     public override fun createFile(name: String, templateName: String, directory: PsiDirectory): PsiFile? {
-        if (templateName == "editable-png") {
-            // PNG is a binary file, use extra logic to create binary file from template
-            // inspired by: DefaultCreateFromTemplateHandler#createFromTemplate
-            val fileName = checkAppendExtension(name, "png")
-
-            if (FileTypeManager.getInstance().isFileIgnored(fileName)) {
-                throw IncorrectOperationException("This filename is ignored (Settings | Editor | File Types | Ignore files and folders)")
-            }
-
-            val file = directory.createFile(fileName)
-            file.virtualFile.getOutputStream(null).use { os ->
-                val templateFile = "/fileTemplates/internal/$templateName.png.bin"
-                this.javaClass.getResourceAsStream(templateFile).use {
-                    if (it == null) {
-                        throw IllegalArgumentException("file not found: $templateFile")
-                    }
-                    it.transferTo(os)
-                }
-            }
-            return file
-        } else {
-            return super.createFile(name, templateName, directory)
+        val (fileName, content) = when (templateName) {
+            "editable-png" -> withExtension(name, "png") to resource("/fileTemplates/internal/$templateName.png.bin")
+            "editable-svg" -> withExtension(name, "svg") to templateText(directory, templateName)
+            else -> withExtension(name, "drawio") to templateText(directory, templateName)
         }
+
+        if (FileTypeManager.getInstance().isFileIgnored(fileName)) {
+            throw IncorrectOperationException("This filename is ignored (Settings | Editor | File Types | Ignore files and folders)")
+        }
+
+        val file = directory.createFile(fileName)
+        file.virtualFile.setBinaryContent(content)
+        return file
     }
 
-    protected fun checkAppendExtension(fileName: String, extension: String): String {
-        var result = fileName
-        val suggestedFileNameEnd = ".$extension"
-        if (!result.endsWith(suggestedFileNameEnd)) {
-            result += suggestedFileNameEnd
-        }
-        return result
-    }
+    private fun templateText(directory: PsiDirectory, templateName: String): ByteArray =
+        FileTemplateManager.getInstance(directory.project).getInternalTemplate(templateName).text.toByteArray(Charsets.UTF_8)
+
+    private fun resource(path: String): ByteArray =
+        javaClass.getResourceAsStream(path)?.use { it.readBytes() } ?: throw IllegalArgumentException("file not found: $path")
+
+    private fun withExtension(name: String, extension: String): String =
+        if (name.endsWith(".$extension")) name else "$name.$extension"
 
 }
