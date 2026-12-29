@@ -22,6 +22,13 @@ sealed class OutgoingMessage {
             }
 
             val action = "export"
+
+            /**
+             * Saved images always use the light colors. Otherwise draw.io writes its adaptive dark-mode colors
+             * into them whenever the editor is in dark mode, and the file looks different depending on who saved it
+             * and on the color scheme of the viewer (GitHub, documentation).
+             */
+            val theme = "light"
         }
 
         /**
