@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+
+- New editable SVG and PNG diagrams are named `<name>.drawio.svg` and `<name>.drawio.png`, unless the typed name already ends with `.svg` or `.png`.
+
 ## 0.2.8 - 2026-08-14
 
 ### Fixed

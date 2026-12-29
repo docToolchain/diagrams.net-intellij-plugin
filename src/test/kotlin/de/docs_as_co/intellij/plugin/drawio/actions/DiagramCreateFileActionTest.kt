@@ -30,7 +30,7 @@ class DiagramCreateFileActionTest : BasePlatformTestCase() {
     fun testCreateEditableSvgDiagram() {
         val file = create("architecture", "editable-svg")
         assertNotNull(file)
-        assertEquals("architecture.svg", file!!.name)
+        assertEquals("architecture.drawio.svg", file!!.name)
         assertTrue(file.text.contains("<svg"))
     }
 
@@ -54,8 +54,8 @@ class DiagramCreateFileActionTest : BasePlatformTestCase() {
     fun testCreatesSubdirectoriesFromTheName() {
         for ((name, template, expected) in listOf(
             Triple("docs/arch", "xml", "diagrams/docs/arch.drawio"),
-            Triple("docs/svg/arch", "editable-svg", "diagrams/docs/svg/arch.svg"),
-            Triple("docs/png/arch", "editable-png", "diagrams/docs/png/arch.png"),
+            Triple("docs/svg/arch", "editable-svg", "diagrams/docs/svg/arch.drawio.svg"),
+            Triple("docs/png/arch", "editable-png", "diagrams/docs/png/arch.drawio.png"),
         )) {
             val file = create(name, template)
             assertNotNull("$template: no file", file)
@@ -63,10 +63,18 @@ class DiagramCreateFileActionTest : BasePlatformTestCase() {
         }
     }
 
+    /** An extension the user typed is kept, so the new name is never "plain.svg.drawio.svg". */
+    fun testKeepsTypedExtensions() {
+        assertEquals("plain.svg", create("plain.svg", "editable-svg")!!.name)
+        assertEquals("plain.png", create("plain.png", "editable-png")!!.name)
+        assertEquals("short.dio.svg", create("short.dio.svg", "editable-svg")!!.name)
+        assertEquals("plain.drawio", create("plain.drawio", "xml")!!.name)
+    }
+
     fun testCreateEditablePngDiagram() {
         val file = create("architecture", "editable-png")
         assertNotNull(file)
-        assertEquals("architecture.png", file!!.name)
+        assertEquals("architecture.drawio.png", file!!.name)
         assertTrue(file.virtualFile.length > 0)
     }
 }
