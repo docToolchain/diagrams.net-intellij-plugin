@@ -59,6 +59,13 @@ For development purpose, clone the project locally and start it with the command
 This will build the plugin and start an Instance of IntelliJ with the plugin already installed.
 You can even start this in debug mode.
 
+### How do I tell my local builds apart?
+
+Set a label, e.g. `export ORG_GRADLE_PROJECT_localVersionLabel=gerd` (or `-PlocalVersionLabel=gerd`).
+Builds then get a version like `0.2.9-gerd.456.644fa5c.mc813958`: the commit count, the commit, and the `origin/main` commit it is based on.
+`.dirty` at the end marks uncommitted changes.
+The IDE's plugin list shows this version.
+
 ### How do I test the plugin with a different IDE (PyCharm, WebStorm, GoLand, etc.)?
 
 Use the `runTestIde` task to run the plugin in an external IDE installation with fully isolated configuration:
