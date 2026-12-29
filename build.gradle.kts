@@ -20,7 +20,30 @@ plugins {
 }
 
 group = properties("pluginGroup").get()
-version = properties("pluginVersion").get()
+version = properties("pluginVersion").get() + localVersionSuffix()
+
+/**
+ * With `localVersionLabel` set (e.g. `ORG_GRADLE_PROJECT_localVersionLabel=gerd`), local builds get a version
+ * that identifies them: `<pluginVersion>-<label>.<commit count>.<commit>.m<main commit>[.dirty]`.
+ * The commit count orders builds, `m<...>` is the merge base with origin/main.
+ * Without the label (CI, releases) the version is just `pluginVersion`.
+ */
+fun localVersionSuffix(): String {
+    val label = properties("localVersionLabel").orNull?.takeIf { it.isNotBlank() } ?: return ""
+    fun git(vararg args: String): String? = try {
+        providers.exec {
+            commandLine("git", *args)
+            isIgnoreExitValue = true
+        }.standardOutput.asText.get().trim().ifEmpty { null }
+    } catch (e: Exception) {
+        null
+    }
+    val count = git("rev-list", "--count", "HEAD") ?: return "-$label"
+    val head = git("rev-parse", "--short", "HEAD")
+    val main = git("merge-base", "--", "HEAD", "origin/main")?.take(7)
+    val dirty = git("status", "--porcelain", "--untracked-files=no") != null
+    return "-" + listOfNotNull(label, count, head, main?.let { "m$it" }, "dirty".takeIf { dirty }).joinToString(".")
+}
 
 // The plugin version as a resource, for the MCP serverInfo: the platform offers no public API to look it up.
 val generatePluginVersion by tasks.registering {
