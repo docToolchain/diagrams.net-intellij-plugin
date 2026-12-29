@@ -2,6 +2,15 @@
 # Inside the container: copy the sources, start a virtual display and run the UI tests.
 set -euo pipefail
 
+# The IDE suspends its embedded browser (JCEF) when it runs as root, so drop to the image's user "ubuntu".
+# Volumes created by earlier, root-only runs are handed over once.
+if [ "$(id -u)" = 0 ]; then
+  for dir in /work /home/ubuntu/.gradle /out; do
+    [ "$(stat -c %u "$dir")" = 1000 ] || chown -R ubuntu:ubuntu "$dir"
+  done
+  exec runuser -u ubuntu -- env HOME=/home/ubuntu "$0" "$@"
+fi
+
 # The build output stays in the container volume, apart from the host's build directory.
 rsync -a --delete --exclude /build/ --exclude /.gradle/ --exclude /.intellijPlatform/ --exclude /.kotlin/ \
   --exclude /.idea/ --exclude /out/ --exclude .git /src/ /work/
