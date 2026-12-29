@@ -39,8 +39,8 @@ class DiagramCreateFileAction : CreateFileFromTemplateAction("diagrams.net File"
         // Like other "New File" actions, "docs/arch" creates the missing directory "docs"
         val target = CreateFileAction.MkDirs(name, directory)
         val (fileName, content) = when (templateName) {
-            "editable-png" -> withExtension(target.newName, "png") to resource("/fileTemplates/internal/$templateName.png.bin")
-            "editable-svg" -> withExtension(target.newName, "svg") to templateText(directory, templateName)
+            "editable-png" -> diagramFileName(target.newName, "png") to resource("/fileTemplates/internal/$templateName.png.bin")
+            "editable-svg" -> diagramFileName(target.newName, "svg") to templateText(directory, templateName)
             else -> withExtension(target.newName, "drawio") to templateText(directory, templateName)
         }
 
@@ -61,5 +61,12 @@ class DiagramCreateFileAction : CreateFileFromTemplateAction("diagrams.net File"
 
     private fun withExtension(name: String, extension: String): String =
         if (name.endsWith(".$extension")) name else "$name.$extension"
+
+    /**
+     * New images get the double extension `.drawio.<extension>`, which marks them as diagrams without looking at
+     * their content. A name that already ends with `.<extension>` is kept as the user typed it.
+     */
+    private fun diagramFileName(name: String, extension: String): String =
+        if (name.endsWith(".$extension")) name else withExtension(name, "drawio.$extension")
 
 }

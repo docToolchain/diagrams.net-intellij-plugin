@@ -6,6 +6,10 @@
 
 - MCP tools `open_diagram` and `close_diagram`, so AI clients can work on diagrams that are not open yet; only diagram files inside the projects open in the IDE can be opened (#443)
 
+### Changed
+
+- New editable SVG and PNG diagrams are named `<name>.drawio.svg` and `<name>.drawio.png`, unless the typed name already ends with `.svg` or `.png`.
+
 ## 0.2.8 - 2026-08-14
 
 ### Fixed
