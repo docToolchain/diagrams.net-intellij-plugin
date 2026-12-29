@@ -25,7 +25,7 @@ mkdir -p "$out"
 "$engine" run --rm \
   --shm-size=1g \
   --volume "$PWD:/src:ro" \
-  --volume diagrams-net-ui-test-gradle:/root/.gradle \
+  --volume diagrams-net-ui-test-gradle:/home/ubuntu/.gradle \
   --volume diagrams-net-ui-test-work:/work \
   --volume "$out:/out" \
   --env UI_TEST_PLATFORM_VERSIONS="${UI_TEST_PLATFORM_VERSIONS:?comma-separated IDE build numbers}" \
