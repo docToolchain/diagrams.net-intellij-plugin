@@ -41,12 +41,16 @@ class DiagramMcpService : Disposable {
      * Called at project startup (see [McpServerStartupActivity]) and when the service is created.
      */
     fun ensureStartedIfEnabled() {
-        val settings = DiagramsApplicationSettings.instance.getDiagramsSettings()
-        // Calculate effective port based on IDE product type
-        val effectivePort = McpPortManager.calculatePort(settings.mcpServerPort)
-        LOG.info("MCP server enabled: ${settings.mcpServerEnabled}, settings port: ${settings.mcpServerPort}, effective port: $effectivePort (${McpPortManager.getProductCode()})")
-        if (settings.mcpServerEnabled && !isServerRunning()) {
-            startServer(effectivePort)
+        // Read the settings and reserve the start under the lock of stopServer(): otherwise a project start could
+        // read "enabled" just before the settings dialog disables the server, and start it after the stop.
+        synchronized(lock) {
+            val settings = DiagramsApplicationSettings.instance.getDiagramsSettings()
+            // Calculate effective port based on IDE product type
+            val effectivePort = McpPortManager.calculatePort(settings.mcpServerPort)
+            LOG.info("MCP server enabled: ${settings.mcpServerEnabled}, settings port: ${settings.mcpServerPort}, effective port: $effectivePort (${McpPortManager.getProductCode()})")
+            if (settings.mcpServerEnabled && !isServerRunning()) {
+                startServer(effectivePort)
+            }
         }
     }
 
