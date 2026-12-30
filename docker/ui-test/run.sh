@@ -37,8 +37,9 @@ rm -rf "$results" && mkdir -p "$results"
 status=0
 for version in ${versions//,/ }; do
   echo "=== UI tests in IU-$version"
-  # Otherwise a run that fails before testing would leave the report of the previous IDE behind
-  rm -rf build/reports/tests/testUi
+  # Otherwise a run that fails before testing would export the report and IDE logs of an earlier run
+  # (the work volume keeps them between runs)
+  rm -rf build/reports/tests/testUi "out/ide-tests/tests/IU-$version"
   ./gradlew --no-daemon --console=plain testUi -PplatformVersion="$version" "$@" || status=1
 
   # Test report and IDE logs (idea.log, screenshots, UI hierarchy), to see what went wrong without entering the container.
