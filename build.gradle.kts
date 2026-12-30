@@ -43,7 +43,9 @@ fun localVersionSuffix(): String {
     val count = git("rev-list", "--count", "HEAD") ?: return "-$label"
     val head = git("rev-parse", "--short", "HEAD")
     val main = git("merge-base", "--", "HEAD", "origin/main")?.take(7)
-    val dirty = git("status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none") != null
+    // -c also reaches the status runs inside submodules, which --untracked-files does not
+    // (a global status.showUntrackedFiles=no would hide untracked files of the drawio submodule)
+    val dirty = git("-c", "status.showUntrackedFiles=all", "status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none") != null
     return "-" + listOfNotNull(label, count, head, main?.let { "m$it" }, "dirty".takeIf { dirty }).joinToString(".")
 }
 
