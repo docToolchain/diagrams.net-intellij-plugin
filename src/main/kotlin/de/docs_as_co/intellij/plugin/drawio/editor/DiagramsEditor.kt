@@ -173,8 +173,9 @@ class DiagramsEditor(private val project: Project, private val file: VirtualFile
     }
 
     /**
-     * The file was changed by someone else. Show the new content, unless an edit in this
-     * editor is still being saved: then keep it and tell the user instead of losing it.
+     * The file was changed by someone else. Show the new content at once: draw.io saves every edit
+     * right away, so the editor has nothing that would be lost. Only if an edit in this editor is
+     * still being saved, keep it and tell the user instead of losing it.
      */
     private fun onExternalChange(origin: String) {
         if (!file.isValid) return
@@ -267,12 +268,13 @@ class DiagramsEditor(private val project: Project, private val file: VirtualFile
     private enum class ExternalChangeMode { OFF, NOTIFY, AUTO }
 
     /**
-     * What to do when another tool changes the file (#7): off, notify (default: offer a reload)
-     * or auto (reload at once). Set via -Ddiagrams.net.externalChange or DIAGRAMS_NET_EXTERNAL_CHANGE.
+     * What to do when another tool changes the file (#7): auto (default: reload at once, as long as
+     * no edit of this editor is still being saved), notify (offer a reload) or off.
+     * Set via -Ddiagrams.net.externalChange or DIAGRAMS_NET_EXTERNAL_CHANGE.
      */
     private fun externalChangeMode(): ExternalChangeMode {
         val value = System.getProperty("diagrams.net.externalChange") ?: System.getenv("DIAGRAMS_NET_EXTERNAL_CHANGE")
-        return ExternalChangeMode.entries.firstOrNull { it.name.equals(value?.trim(), ignoreCase = true) } ?: ExternalChangeMode.NOTIFY
+        return ExternalChangeMode.entries.firstOrNull { it.name.equals(value?.trim(), ignoreCase = true) } ?: ExternalChangeMode.AUTO
     }
 
     override fun <T : Any?> getUserData(key: Key<T>): T? {
