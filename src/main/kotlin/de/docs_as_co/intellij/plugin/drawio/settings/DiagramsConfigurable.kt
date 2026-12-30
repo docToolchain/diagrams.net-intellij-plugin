@@ -58,10 +58,8 @@ class DiagramsConfigurable : SearchableConfigurable, Disposable {
             (mcpService.isServerRunning() && mcpService.getActualPort() != effectivePort)
 
         if (needsRestart) {
-            // Stop server if it was running
-            if (mcpService.isServerRunning()) {
-                mcpService.stopServer()
-            }
+            // Stop the server, or cancel a start that is still in progress
+            mcpService.stopServer()
 
             // Start server if enabled, with callback to refresh status
             if (newSettings.mcpServerEnabled) {

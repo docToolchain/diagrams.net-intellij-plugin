@@ -82,6 +82,33 @@ class McpServerStartupTest : BasePlatformTestCase() {
         }
     }
 
+    /** The settings dialog stops the server while it is still starting (user disabled it or changed the port). */
+    fun testStopWhileStartingWins() {
+        val service = DiagramMcpService.instance
+        service.stopServer()
+        for (round in 1..5) {
+            assertTrue(service.startServer(port))
+            service.stopServer()
+            Thread.sleep(500) // a start that ignored the stop would have bound the port by now
+            assertFalse("Round $round: the server runs although it was stopped while starting", service.isServerRunning())
+            assertFalse("Round $round: a stopped server still answers", answersMcp(port))
+        }
+    }
+
+    /** Disabled and enabled again with another port while starting: the server must end up on the new port. */
+    fun testRestartWithNewPortWhileStarting() {
+        val service = DiagramMcpService.instance
+        service.stopServer()
+        val newPort = ServerSocket(0).use { it.localPort }
+        assertTrue(service.startServer(port))
+        service.stopServer()
+        service.startServer(newPort)
+        val running = waitUntilRunning()
+        Thread.sleep(500)
+        assertEquals(newPort, running.getActualPort())
+        assertFalse("The server still answers on the old port", answersMcp(port))
+    }
+
     fun testServerInfoReportsPluginVersion() {
         runBlocking { McpServerStartupActivity().execute(project) }
         waitUntilRunning()

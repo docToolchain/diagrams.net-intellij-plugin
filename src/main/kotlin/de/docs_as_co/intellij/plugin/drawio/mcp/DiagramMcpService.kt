@@ -9,7 +9,6 @@ import com.intellij.openapi.vfs.VirtualFile
 import de.docs_as_co.intellij.plugin.drawio.editor.DiagramsEditor
 import de.docs_as_co.intellij.plugin.drawio.settings.DiagramsApplicationSettings
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Application-level service that manages the MCP HTTP server and tracks open diagram editors.
@@ -23,7 +22,10 @@ class DiagramMcpService : Disposable {
     private var httpServer: DiagramMcpHttpServer? = null
     @Volatile
     private var actualPort: Int = 0
-    private val starting = AtomicBoolean(false)
+    // Guards start and stop. stopServer() increments the generation, which cancels a start that is still in progress.
+    private val lock = Any()
+    private var generation = 0
+    private var startingGeneration = NOT_STARTING
 
     init {
         LOG.info("DiagramMcpService initializing")
@@ -128,89 +130,88 @@ class DiagramMcpService : Disposable {
      * @return true if server start was initiated
      */
     fun startServer(preferredPort: Int, onStarted: ((actualPort: Int) -> Unit)? = null): Boolean {
-        if (httpServer != null) {
-            LOG.warn("Server already running on port $actualPort")
-            return false
-        }
-        // Several projects may trigger a start at the same time; only the first one wins.
-        // Without this guard, a second start would find the port busy and bind a fallback port.
-        if (!starting.compareAndSet(false, true)) {
-            LOG.info("Server start already in progress")
-            return false
-        }
-        // Another start may have finished between the check above and the guard.
-        if (httpServer != null) {
-            starting.set(false)
-            LOG.info("Server already running on port $actualPort")
-            return false
+        val startGeneration: Int
+        synchronized(lock) {
+            if (httpServer != null) {
+                LOG.warn("Server already running on port $actualPort")
+                return false
+            }
+            // Several projects may trigger a start at the same time; only the first one wins.
+            // Without this guard, a second start would find the port busy and bind a fallback port.
+            if (startingGeneration == generation) {
+                LOG.info("Server start already in progress")
+                return false
+            }
+            startGeneration = generation
+            startingGeneration = startGeneration
         }
 
-        try {
-            LOG.debug("startServer called, will start in background thread")
-            // Start server in a background thread to avoid blocking plugin initialization
-            Thread {
+        LOG.debug("startServer called, will start in background thread")
+        // Start server in a background thread to avoid blocking plugin initialization
+        Thread {
+            synchronized(lock) {
                 try {
-                    LOG.debug("Background thread starting MCP server")
-                    // Try preferred port first, then try next ports if busy
-                    var port = preferredPort
-                    var started = false
-                    var lastError: Exception? = null
-
-                    for (attempt in 0..9) {
-                        try {
-                            LOG.info("Attempting to start MCP server on port $port")
-                            val server = DiagramMcpHttpServer(port, this@DiagramMcpService)
-                            server.startServer()
-                            httpServer = server
-                            actualPort = port
-                            started = true
-                            LOG.info("MCP server started successfully on port $port")
-                            // Export port for Claude Code discovery
-                            McpPortManager.exportCurrentPort(port)
-                            LOG.info(McpPortManager.getPortDescription(port))
-
-                            // Invoke callback on EDT if provided, passing actual port
-                            val finalPort = port
-                            onStarted?.let {
-                                ApplicationManager.getApplication().invokeLater { it(finalPort) }
-                            }
-                            break
-                        } catch (e: Exception) {
-                            LOG.warn("Port $port is busy, trying next port: ${e.message}")
-                            lastError = e
-                            port++
-                        }
+                    // stopServer() was called meanwhile (e.g. the server was disabled or gets another port)
+                    if (generation != startGeneration) {
+                        LOG.info("MCP server start on port $preferredPort cancelled: stopped while starting")
+                        return@Thread
                     }
-
-                    if (!started) {
-                        LOG.error("Failed to start MCP server after 10 attempts", lastError)
-                    }
+                    bind(preferredPort, onStarted)
                 } catch (e: Exception) {
                     LOG.error("Failed to start MCP server in background thread", e)
                 } finally {
-                    starting.set(false)
+                    if (startingGeneration == startGeneration) startingGeneration = NOT_STARTING
                 }
-            }.start()
+            }
+        }.start()
+        return true
+    }
 
-            return true
-        } catch (e: Exception) {
-            starting.set(false)
-            LOG.error("Failed to start MCP server", e)
-            return false
+    /** Bind the preferred port, or one of the next 9 if it is busy. Called with [lock] held. */
+    private fun bind(preferredPort: Int, onStarted: ((actualPort: Int) -> Unit)?) {
+        var port = preferredPort
+        var lastError: Exception? = null
+        for (attempt in 0..9) {
+            try {
+                LOG.info("Attempting to start MCP server on port $port")
+                val server = DiagramMcpHttpServer(port, this@DiagramMcpService)
+                server.startServer()
+                httpServer = server
+                actualPort = port
+                LOG.info("MCP server started successfully on port $port")
+                // Export port for Claude Code discovery
+                McpPortManager.exportCurrentPort(port)
+                LOG.info(McpPortManager.getPortDescription(port))
+
+                // Invoke callback on EDT if provided, passing actual port
+                val finalPort = port
+                onStarted?.let {
+                    ApplicationManager.getApplication().invokeLater { it(finalPort) }
+                }
+                return
+            } catch (e: Exception) {
+                LOG.warn("Port $port is busy, trying next port: ${e.message}")
+                lastError = e
+                port++
+            }
         }
+        LOG.error("Failed to start MCP server after 10 attempts", lastError)
     }
 
     /**
-     * Stop the MCP HTTP server.
+     * Stop the MCP HTTP server. A start that is still in progress is cancelled.
      */
     fun stopServer() {
-        httpServer?.let {
-            LOG.info("Stopping MCP server on port $actualPort")
-            it.stopServer()
-            httpServer = null
-            actualPort = 0
-            // Clear the exported port so new terminals don't see stale value
-            McpPortManager.clearCurrentPort()
+        synchronized(lock) {
+            generation++
+            httpServer?.let {
+                LOG.info("Stopping MCP server on port $actualPort")
+                it.stopServer()
+                httpServer = null
+                actualPort = 0
+                // Clear the exported port so new terminals don't see stale value
+                McpPortManager.clearCurrentPort()
+            }
         }
     }
 
@@ -297,6 +298,7 @@ class DiagramMcpService : Disposable {
 
     companion object {
         const val PLUGIN_ID = "de.docs_as_co.intellij.plugin.diagramsnet"
+        private const val NOT_STARTING = -1
 
         val instance: DiagramMcpService
             get() = ApplicationManager.getApplication().getService(DiagramMcpService::class.java)
