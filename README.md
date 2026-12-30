@@ -81,7 +81,7 @@ The MCP server provides tools to list, view, and update diagrams programmaticall
 **Available MCP Tools:**
 - `list_diagrams` - List all open diagrams in the IDE
 - `get_diagram_by_id` - Get diagram content with **decoded, readable XML**
-- `update_diagram` - Update diagram content and save changes (single-page diagrams only: it rewrites the file as one page)
+- `update_diagram` - Replace diagram content and save changes: an `<mxGraphModel>` replaces one page (pass `page` for multi-page diagrams, other pages are kept), a whole `<mxfile>` replaces the file
 - `list_pages` - List the pages of an open diagram
 - `list_cells` - List the cells of one page compactly (id, parent, label, custom attributes, geometry, style)
 - `update_cells` - Change geometry, style, parent or label of existing cells on one page; other pages stay untouched

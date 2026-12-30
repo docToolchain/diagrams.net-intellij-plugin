@@ -193,6 +193,47 @@ class DiagramCellsTest {
         }
     }
 
+    private val newModel =
+        """<mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>""" +
+            """<mxCell id="n" value="New" parent="1" vertex="1"><mxGeometry width="80" height="40" as="geometry"/></mxCell>""" +
+            """</root></mxGraphModel>"""
+
+    @Test
+    fun updateDiagramReplacesOnlyTheGivenPage() {
+        val updated = DiagramCells.parseFile(DiagramCells.updateDiagram(file(), newModel, "Container View"))
+        assertEquals(listOf("view-context", "view-containers"), updated.pages().map { it.id })
+        assertEquals(listOf("System Context", "Container View"), updated.pages().map { it.name })
+        assertEquals(listOf("1", "n"), updated.listCells("view-containers").map { it["id"] })
+        assertEquals(listOf("1", "context--shop", "context--shop-title", "e1"), updated.listCells("view-context").map { it["id"] })
+    }
+
+    @Test
+    fun updateDiagramRefusesToFlattenMultiPageFiles() {
+        val e = assertThrows(DiagramCells.CellException::class.java) { DiagramCells.updateDiagram(file(), newModel, null) }
+        assertTrue(e.message!!, e.message!!.contains("2 pages") && e.message!!.contains("Container View"))
+    }
+
+    @Test
+    fun updateDiagramReplacesTheOnlyPageKeepingItsIdAndName() {
+        val single = """<mxfile host="drawio-plugin">$contextPage</mxfile>"""
+        val updated = DiagramCells.parseFile(DiagramCells.updateDiagram(single, newModel, null))
+        assertEquals(listOf(DiagramCells.Page("view-context", "System Context")), updated.pages())
+        assertEquals(listOf("1", "n"), updated.listCells("view-context").map { it["id"] })
+    }
+
+    @Test
+    fun updateDiagramTakesAWholeFileAsIs() {
+        val whole = """<mxfile host="x"><diagram id="a" name="A">$newModel</diagram><diagram id="b" name="B">$newModel</diagram></mxfile>"""
+        assertEquals(whole, DiagramCells.updateDiagram(file(), whole, null))
+        assertThrows(DiagramCells.CellException::class.java) { DiagramCells.updateDiagram(file(), whole, "A") }
+    }
+
+    @Test
+    fun updateDiagramRejectsOtherContent() {
+        assertThrows(DiagramCells.CellException::class.java) { DiagramCells.updateDiagram(file(), "<svg/>", null) }
+        assertThrows(DiagramCells.CellException::class.java) { DiagramCells.updateDiagram(file(), newModel, "nope") }
+    }
+
     @Test
     fun mergeStyleSetsReplacesAndRemovesKeys() {
         assertEquals("text;html=1;fontSize=16;shadow=1;",
