@@ -312,6 +312,13 @@ tasks.register<Exec>("runTestIde") {
             println("Clearing plugin cache...")
             pluginCache.deleteRecursively()
         }
+        // A pending (auto-)update of this plugin would replace the dev build at the next start
+        pluginCache.walkBottomUp()
+            .filter { it.name.startsWith("diagrams.net-intellij-plugin") }
+            .forEach {
+                println("Removing pending update: ${it.relativeTo(pluginCache)}")
+                it.deleteRecursively()
+            }
 
         // Create idea.properties with FULLY isolated paths
         // All paths are under build/<config-name>/ - NO interference with default IDE
