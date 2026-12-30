@@ -87,6 +87,15 @@ class DiagramsWebView(lifetime: Lifetime, uiTheme: String, uiMode: String) : Bas
         return result
     }
 
+    /** The diagram as draw.io holds it (<mxfile>, all pages, real page ids), or null if none is loaded. */
+    fun currentXml(): Promise<String?> {
+        val result = AsyncPromise<String?>()
+        send(OutgoingMessage.Request.CurrentXml()).then { response ->
+            result.setResult((response as IncomingMessage.Response.CurrentXml).xml)
+        }
+        return result
+    }
+
     fun exportSvg() : Promise<String> {
         val result = AsyncPromise<String>()
         send(OutgoingMessage.Request.Export(OutgoingMessage.Request.Export.XMLSVG)).then  { response ->

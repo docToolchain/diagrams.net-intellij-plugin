@@ -35,6 +35,11 @@ sealed class OutgoingMessage {
         ) : Request() {
             val action = "pluginApplyCells"
         }
+
+        /** The diagram as draw.io holds it, as <mxfile> with all pages and their real ids (handled in index.html). */
+        class CurrentXml : Request() {
+            val action = "pluginCurrentXml"
+        }
     }
 
     sealed class Event : OutgoingMessage() {
@@ -64,6 +69,7 @@ data class DrawioConfig(val compressXml: Boolean?)
         JsonSubTypes.Type(value = IncomingMessage.Response.Export::class, name = "export"),
         JsonSubTypes.Type(value = IncomingMessage.Response.Ack::class, name = "response"),
         JsonSubTypes.Type(value = IncomingMessage.Response.CellsApplied::class, name = "pluginCellsApplied"),
+        JsonSubTypes.Type(value = IncomingMessage.Response.CurrentXml::class, name = "pluginCurrentXml"),
         JsonSubTypes.Type(value = IncomingMessage.Event.Load::class, name = "load"),
         JsonSubTypes.Type(value = IncomingMessage.Event.Initialized::class, name = "init"),
         JsonSubTypes.Type(value = IncomingMessage.Event.Save::class, name = "save"),
@@ -87,6 +93,9 @@ sealed class IncomingMessage {
 
         /** Result of [OutgoingMessage.Request.ApplyCells]; [error] is null on success. */
         data class CellsApplied(override val requestId: String, val error: String? = null) : Response()
+
+        /** Result of [OutgoingMessage.Request.CurrentXml]; [xml] is null if the editor has no diagram loaded. */
+        data class CurrentXml(override val requestId: String, val xml: String? = null) : Response()
     }
 
     sealed class Event : IncomingMessage() {
