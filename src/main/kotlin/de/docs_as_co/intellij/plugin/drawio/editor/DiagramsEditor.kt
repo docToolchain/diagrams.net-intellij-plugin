@@ -265,6 +265,13 @@ class DiagramsEditor(private val project: Project, private val file: VirtualFile
         view.applyCells(pageId, changes, addCells)
 
     /**
+     * Ask draw.io for the diagram as it holds it: an <mxfile> with all pages and the page ids draw.io uses,
+     * also for files it normalised when loading (bare <mxGraphModel>, empty file, pages without id).
+     * Does not save anything.
+     */
+    fun fetchCurrentXml() = view.currentXml()
+
+    /**
      * Get the editor ID.
      */
     fun getEditorId(): String {

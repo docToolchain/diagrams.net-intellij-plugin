@@ -575,6 +575,13 @@ class DiagramMcpHttpServer(private val port: Int, private val service: DiagramMc
     /** The newest content of an open diagram as mxfile XML. */
     private fun currentMxfile(editorRef: DiagramEditorReference): String {
         editorRef.editor.getCurrentXml()?.takeIf { it.trimStart().startsWith("<mxfile") }?.let { return it }
+        // No edit yet: ask draw.io, which also normalised a bare <mxGraphModel>, an empty file or pages without id
+        try {
+            editorRef.editor.fetchCurrentXml().blockingGet(5, TimeUnit.SECONDS)
+                ?.takeIf { it.trimStart().startsWith("<mxfile") }?.let { return it }
+        } catch (e: Exception) {
+            LOG.debug("The editor did not return its diagram, reading the file instead", e)
+        }
         val raw = ApplicationManager.getApplication().runReadAction<String> {
             editorRef.file.inputStream.reader().readText()
         }

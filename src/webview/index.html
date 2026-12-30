@@ -115,6 +115,10 @@
                         window.drawioPluginApplyCells(parsed);
                         return;
                     }
+                    if (parsed && parsed.action === "pluginCurrentXml") {
+                        window.drawioPluginCurrentXml(parsed);
+                        return;
+                    }
                 } catch (e) {
                     // not JSON: leave it to draw.io
                 }
@@ -292,6 +296,18 @@
         }
 
         host.log("Document loaded, patching prototypes");
+
+        // MCP cell tools: the diagram as draw.io holds it (all pages, real page ids), like its autosave sends it
+        window.drawioPluginCurrentXml = function (msg) {
+            const ui = window.drawioPluginUi;
+            let xml = null;
+            try {
+                xml = ui != null && ui.pages != null ? ui.getFileData(true) : null;
+            } catch (e) {
+                xml = null;
+            }
+            host.sendMessage({ event: "pluginCurrentXml", requestId: msg.requestId, xml: xml });
+        };
 
         // MCP cell tools: change and add cells through draw.io's model API, so the change
         // is undoable and saved by the normal autosave like a manual edit.
