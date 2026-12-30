@@ -120,6 +120,27 @@ class DiagramCellsTest {
         assertEquals(before, cells.toXml())
     }
 
+    /** draw.io applies moves one by one, and hangs as soon as one of them closes a cycle, even if a later one opens it again. */
+    @Test
+    fun rejectsCyclesInIntermediateStates() {
+        val cells = DiagramCells.parseFile(file())
+        val before = cells.toXml()
+        // shop is the parent of its title: moving shop under the title first is a cycle, until the title moves away
+        for (batch in listOf(
+            listOf(DiagramCells.CellChange("context--shop", parent = "context--shop-title"), DiagramCells.CellChange("context--shop-title", parent = "1")),
+            listOf(DiagramCells.CellChange("context--shop", parent = "context--shop-title"), DiagramCells.CellChange("context--shop", parent = "1")),
+        )) {
+            val e = assertThrows(DiagramCells.CellException::class.java) { cells.updateCells("view-context", batch) }
+            assertTrue(e.message, e.message!!.contains("cycle"))
+            assertEquals(before, cells.toXml())
+        }
+        // The safe order works: first the title out of shop, then shop under the title
+        cells.updateCells("view-context", listOf(
+            DiagramCells.CellChange("context--shop-title", parent = "1"),
+            DiagramCells.CellChange("context--shop", parent = "context--shop-title"),
+        ))
+    }
+
     @Test
     fun rejectsParentCycles() {
         val cells = DiagramCells.parseFile(file())
