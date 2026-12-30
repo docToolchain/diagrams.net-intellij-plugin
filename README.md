@@ -80,6 +80,8 @@ The MCP server provides tools to list, view, and update diagrams programmaticall
 
 **Available MCP Tools:**
 - `list_diagrams` - List all open diagrams in the IDE
+- `open_diagram` - Open a diagram file in the editor and return its ID; only diagram files inside the projects open in this IDE (after resolving symlinks and `..`)
+- `close_diagram` - Close the editor of an open diagram
 - `get_diagram_by_id` - Get diagram content with **decoded, readable XML**
 - `update_diagram` - Replace diagram content and save changes: an `<mxGraphModel>` replaces one page (pass `page` for multi-page diagrams, other pages are kept), a whole `<mxfile>` replaces the file
 - `list_pages` - List the pages of an open diagram

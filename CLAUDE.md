@@ -209,6 +209,7 @@ The plugin exposes an MCP (Model Context Protocol) server for LLM interaction wi
 ### MCP Tools
 
 - `list_diagrams` - List all open diagrams
+- `open_diagram`, `close_diagram` - Open a diagram file of an open project (checked by `DiagramPathGuard.kt`) or close its editor
 - `get_diagram_by_id` - Get diagram content with decoded XML
 - `update_diagram` - Replace one page (`page`) or the whole file and save
 - `list_pages`, `list_cells`, `update_cells`, `add_cell` - Cell-level access to one page of an open diagram (`DiagramCells.kt`)
