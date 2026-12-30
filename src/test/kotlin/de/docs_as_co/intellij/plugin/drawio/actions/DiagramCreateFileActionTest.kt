@@ -71,6 +71,14 @@ class DiagramCreateFileActionTest : BasePlatformTestCase() {
         assertEquals("plain.drawio", create("plain.drawio", "xml")!!.name)
     }
 
+    /** A typed diagram suffix is not doubled: "arch.drawio" as SVG becomes "arch.drawio.svg". */
+    fun testDoesNotDoubleTypedDiagramSuffixes() {
+        assertEquals("arch.drawio.svg", create("arch.drawio", "editable-svg")!!.name)
+        assertEquals("arch.drawio.png", create("arch.drawio", "editable-png")!!.name)
+        assertEquals("short.dio.svg", create("short.dio", "editable-svg")!!.name)
+        assertEquals("short.dio.png", create("short.dio", "editable-png")!!.name)
+    }
+
     fun testCreateEditablePngDiagram() {
         val file = create("architecture", "editable-png")
         assertNotNull(file)
