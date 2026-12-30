@@ -5,6 +5,7 @@
 ### Added
 
 - MCP tools `open_diagram` and `close_diagram`, so AI clients can work on diagrams that are not open yet; only diagram files inside the projects open in the IDE can be opened (#443)
+- Diagrams changed on disk by another tool (e.g. a CLI) are reloaded in the open editor; an edit that is still being saved is kept (#7).
 
 ### Changed
 
