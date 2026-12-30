@@ -9,7 +9,31 @@ package de.docs_as_co.intellij.plugin.drawio.editor
 object SvgColors {
     private const val FUNCTION = "light-dark("
 
+    // Text nodes cannot contain a raw "<", and attribute values such as the embedded diagram ("content")
+    // cannot contain a raw quote, so these only match real markup.
+    private val STYLE_ELEMENT = Regex("""(<style\b[^>]*>)(.*?)(</style>)""", RegexOption.DOT_MATCHES_ALL)
+    private val TAG = Regex("""<[^>]*>""")
+    private val STYLE_ATTRIBUTE = Regex("""(\sstyle=")([^"]*)(")""")
+
+    /** Replaces light-dark() in style attributes and style elements; labels and diagram data stay as they are. */
     fun lightOnly(svg: String): String {
+        val out = StringBuilder(svg.length)
+        var pos = 0
+        for (element in STYLE_ELEMENT.findAll(svg)) {
+            out.append(inTags(svg.substring(pos, element.range.first)))
+            val (open, css, close) = element.destructured
+            out.append(open).append(lightValues(css)).append(close)
+            pos = element.range.last + 1
+        }
+        out.append(inTags(svg.substring(pos)))
+        return out.toString()
+    }
+
+    private fun inTags(markup: String): String = TAG.replace(markup) { tag ->
+        STYLE_ATTRIBUTE.replace(tag.value) { m -> m.groupValues[1] + lightValues(m.groupValues[2]) + m.groupValues[3] }
+    }
+
+    private fun lightValues(svg: String): String {
         val out = StringBuilder(svg.length)
         var pos = 0
         while (true) {
@@ -22,7 +46,7 @@ object SvgColors {
                 out.append(FUNCTION)
                 pos = start + FUNCTION.length
             } else {
-                out.append(lightOnly(args.first.trim()))
+                out.append(lightValues(args.first.trim()))
                 pos = args.second
             }
         }
