@@ -1,5 +1,6 @@
 package de.docs_as_co.intellij.plugin.drawio.actions
 
+import com.intellij.ide.actions.CreateFileAction
 import com.intellij.ide.actions.CreateFileFromTemplateAction
 import com.intellij.ide.actions.CreateFileFromTemplateDialog
 import com.intellij.ide.fileTemplates.FileTemplateManager
@@ -35,17 +36,19 @@ class DiagramCreateFileAction : CreateFileFromTemplateAction("diagrams.net File"
      */
     @VisibleForTesting
     public override fun createFile(name: String, templateName: String, directory: PsiDirectory): PsiFile? {
+        // Like other "New File" actions, "docs/arch" creates the missing directory "docs"
+        val target = CreateFileAction.MkDirs(name, directory)
         val (fileName, content) = when (templateName) {
-            "editable-png" -> withExtension(name, "png") to resource("/fileTemplates/internal/$templateName.png.bin")
-            "editable-svg" -> withExtension(name, "svg") to templateText(directory, templateName)
-            else -> withExtension(name, "drawio") to templateText(directory, templateName)
+            "editable-png" -> withExtension(target.newName, "png") to resource("/fileTemplates/internal/$templateName.png.bin")
+            "editable-svg" -> withExtension(target.newName, "svg") to templateText(directory, templateName)
+            else -> withExtension(target.newName, "drawio") to templateText(directory, templateName)
         }
 
         if (FileTypeManager.getInstance().isFileIgnored(fileName)) {
             throw IncorrectOperationException("This filename is ignored (Settings | Editor | File Types | Ignore files and folders)")
         }
 
-        val file = directory.createFile(fileName)
+        val file = target.directory.createFile(fileName)
         file.virtualFile.setBinaryContent(content)
         return file
     }
