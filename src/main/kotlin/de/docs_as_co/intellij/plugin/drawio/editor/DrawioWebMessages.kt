@@ -12,7 +12,8 @@ sealed class OutgoingMessage {
          */
         var requestId: String? = null
 
-        data class Export(val format: String) : Request() {
+        /** @param allPages render every page into the SVG (each addressable as #<page name>), not only the current one */
+        data class Export(val format: String, val allPages: Boolean = false) : Request() {
             companion object {
                 val HTML = "html"
                 val XMLPNG = "xmlpng"
@@ -22,6 +23,13 @@ sealed class OutgoingMessage {
             }
 
             val action = "export"
+
+            /**
+             * Saved images always use the light colors. Otherwise draw.io writes its adaptive dark-mode colors
+             * into them whenever the editor is in dark mode, and the file looks different depending on who saved it
+             * and on the color scheme of the viewer (GitHub, documentation).
+             */
+            val theme = "light"
         }
     }
 
