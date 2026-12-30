@@ -18,6 +18,9 @@ fi
 [ -n "$engine" ] || { echo "Neither Docker nor Podman is available" >&2; exit 1; }
 
 image=diagrams-net-ui-test
+# One work volume per checkout, so UI tests of several worktrees can run at the same time.
+# The Gradle cache is shared: Gradle locks it for concurrent builds.
+work_volume="diagrams-net-ui-test-work-$(printf '%s' "$PWD" | cksum | cut -d' ' -f1)"
 out="$PWD/build/ui-test"
 mkdir -p "$out"
 
@@ -26,7 +29,7 @@ mkdir -p "$out"
   --shm-size=1g \
   --volume "$PWD:/src:ro" \
   --volume diagrams-net-ui-test-gradle:/home/ubuntu/.gradle \
-  --volume diagrams-net-ui-test-work:/work \
+  --volume "$work_volume:/work" \
   --volume "$out:/out" \
   --env UI_TEST_PLATFORM_VERSIONS="${UI_TEST_PLATFORM_VERSIONS:?comma-separated IDE build numbers}" \
   "$image" "$@"
