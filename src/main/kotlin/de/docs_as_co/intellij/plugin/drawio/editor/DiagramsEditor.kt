@@ -94,7 +94,7 @@ class DiagramsEditor(private val project: Project, private val file: VirtualFile
                 if ( isSVGFile ) {
                     //ignore the xml payload and ask for an exported svg
                     view.exportSvg().then{ data: String ->
-                        val content = xmlHeader + data
+                        val content = xmlHeader + SvgColors.lightOnly(data)
                         saveFile(content.toByteArray(charset("utf-8")))
                     }
                 } else if ( isPNGFile ) {
@@ -228,7 +228,7 @@ class DiagramsEditor(private val project: Project, private val file: VirtualFile
             if (isSVGFile) {
                 view.exportSvg().then { data: String ->
                     LOG.info("updateAndSaveXmlContent: SVG export complete, saving ${data.length} bytes")
-                    val content = xmlHeader + data
+                    val content = xmlHeader + SvgColors.lightOnly(data)
                     saveFile(content.toByteArray(charset("utf-8")))
                 }
             } else if (isPNGFile) {
