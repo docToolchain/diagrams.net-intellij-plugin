@@ -19,6 +19,8 @@ import org.cef.handler.CefLoadHandlerAdapter
 import org.jetbrains.concurrency.AsyncPromise
 import org.jetbrains.concurrency.Promise
 import java.net.URI
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 
 abstract class BaseDiagramsWebView(val lifetime: Lifetime, var uiTheme: String, var uiMode: String) {
     companion object {
@@ -95,7 +97,8 @@ abstract class BaseDiagramsWebView(val lifetime: Lifetime, var uiTheme: String, 
         panel.browser.openDevtools()
     }
 
-    private val responseMap = HashMap<String, AsyncPromise<IncomingMessage.Response>>()
+    // Requests come from the EDT and from MCP request threads, responses from the JCEF thread.
+    private val responseMap = ConcurrentHashMap<String, AsyncPromise<IncomingMessage.Response>>()
 
     init {
         initializeSchemeHandler(uiTheme, uiMode)
@@ -112,9 +115,9 @@ abstract class BaseDiagramsWebView(val lifetime: Lifetime, var uiTheme: String, 
                 val message = mapper.readValue(request, IncomingMessage::class.java)
 
                 if (message is IncomingMessage.Response) {
-                    val promise = responseMap[message.requestId]!!
-                    responseMap.remove(message.requestId)
-                    promise.setResult(message)
+                    val promise = responseMap.remove(message.requestId)
+                    if (promise != null) promise.setResult(message)
+                    else LOG.warn("No pending request for response ${message.requestId}")
                 }
 
                 if (message is IncomingMessage.Event) {
@@ -146,7 +149,7 @@ abstract class BaseDiagramsWebView(val lifetime: Lifetime, var uiTheme: String, 
         panel.loadUrl("https://drawio-plugin/index.html")
     }
 
-    private var requestId = 0
+    private val requestId = AtomicInteger()
 
     open fun reload(uiTheme: String, uiMode: String, onThemeChanged: Runnable) {
         if (this.uiTheme != uiTheme || this.uiMode != uiMode) {
@@ -173,7 +176,7 @@ abstract class BaseDiagramsWebView(val lifetime: Lifetime, var uiTheme: String, 
     }
 
     protected fun send(message: OutgoingMessage.Request): Promise<IncomingMessage.Response> {
-        message.requestId = "req-${requestId++}"
+        message.requestId = "req-${requestId.getAndIncrement()}"
         val result = AsyncPromise<IncomingMessage.Response>()
         responseMap[message.requestId!!] = result
         sendMessage(message)

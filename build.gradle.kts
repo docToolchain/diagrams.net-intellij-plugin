@@ -21,6 +21,21 @@ plugins {
 group = properties("pluginGroup").get()
 version = properties("pluginVersion").get()
 
+// The plugin version as a resource, for the MCP serverInfo: the platform offers no public API to look it up.
+val generatePluginVersion by tasks.registering {
+    val version = project.version.toString()
+    val outputDir = layout.buildDirectory.dir("generated/plugin-version")
+    inputs.property("version", version)
+    outputs.dir(outputDir)
+    doLast {
+        outputDir.get().file("de/docs_as_co/intellij/plugin/drawio/plugin-version.txt").asFile.apply {
+            parentFile.mkdirs()
+            writeText(version)
+        }
+    }
+}
+sourceSets.main { resources.srcDir(generatePluginVersion) }
+
 // Configure project's dependencies
 repositories {
     mavenCentral()
@@ -286,12 +301,24 @@ tasks.register<Exec>("runTestIde") {
             File(configDir, it).mkdirs()
         }
 
-        // Clear plugin cache in system directory to force fresh plugin loading
+        // -PcleanPlugins=true removes ALL plugins of the test IDE (old behaviour).
+        // By default only this plugin is replaced, so plugins installed into the test IDE survive.
+        val cleanPlugins = properties("cleanPlugins").getOrElse("false").toBoolean()
+
+        // system/plugins holds downloaded plugins that are installed at the next start,
+        // so only clear it together with the plugins
         val pluginCache = File(configDir, "system/plugins")
-        if (pluginCache.exists()) {
+        if (cleanPlugins && pluginCache.exists()) {
             println("Clearing plugin cache...")
             pluginCache.deleteRecursively()
         }
+        // A pending (auto-)update of this plugin would replace the dev build at the next start
+        pluginCache.walkBottomUp()
+            .filter { it.name.startsWith("diagrams.net-intellij-plugin") }
+            .forEach {
+                println("Removing pending update: ${it.relativeTo(pluginCache)}")
+                it.deleteRecursively()
+            }
 
         // Create idea.properties with FULLY isolated paths
         // All paths are under build/<config-name>/ - NO interference with default IDE
@@ -328,8 +355,14 @@ tasks.register<Exec>("runTestIde") {
             -Didea.plugins.path=${configDir.absolutePath}/plugins
         """.trimIndent() + "\n")
 
-        // Clean plugins directory completely to avoid conflicts with marketplace version
-        pluginsDir.listFiles()?.forEach { it.deleteRecursively() }
+        // Remove this plugin (incl. leftovers of older versions, e.g. a marketplace install),
+        // or all plugins with -PcleanPlugins=true
+        pluginsDir.listFiles()
+            ?.filter { cleanPlugins || it.name.startsWith("diagrams.net-intellij-plugin") }
+            ?.forEach {
+                println("Removing plugin: ${it.name}")
+                it.deleteRecursively()
+            }
 
         // Install built plugin
         val pluginZip = fileTree(layout.buildDirectory.dir("distributions")) {

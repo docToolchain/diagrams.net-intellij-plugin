@@ -81,7 +81,14 @@ The MCP server provides tools to list, view, and update diagrams programmaticall
 **Available MCP Tools:**
 - `list_diagrams` - List all open diagrams in the IDE
 - `get_diagram_by_id` - Get diagram content with **decoded, readable XML**
-- `update_diagram` - Update diagram content and save changes
+- `update_diagram` - Update diagram content and save changes (single-page diagrams only: it rewrites the file as one page)
+- `list_pages` - List the pages of an open diagram
+- `list_cells` - List the cells of one page compactly (id, parent, label, custom attributes, geometry, style)
+- `update_cells` - Change geometry, style, parent or label of existing cells on one page; other pages stay untouched
+- `add_cell` - Add a vertex to one page, optionally as `<object>` with custom attributes
+
+The cell tools work on the open editor: draw.io applies the change like a manual edit.
+It appears at once, can be undone, and is saved by the editor's autosave in draw.io's own format.
 
 **XML Decoding:**
 - Automatically decodes base64+zlib compressed diagram data
@@ -100,10 +107,11 @@ The MCP server provides tools to list, view, and update diagrams programmaticall
 1. Open IntelliJ IDEA Settings (Preferences on macOS)
 2. Navigate to: **Settings → Tools → Diagrams.net Integration**
 3. Check: **Enable MCP Server**
-4. Configure: **MCP Server Port** (default: 8765)
+4. Configure: **MCP Server Port** (default: 8765, plus a per-IDE offset, see [Per-IDE Port Assignment](#per-ide-port-assignment))
 5. Click: **Apply** / **OK**
 
-The server will start automatically when enabled and a diagram file is open.
+Once enabled, the server starts together with the IDE (as soon as a project is open).
+No diagram needs to be open for clients to connect.
 
 #### 2. Configure Your MCP Client
 
@@ -165,6 +173,28 @@ Each JetBrains IDE type automatically gets a unique port to allow running multip
 | RubyMine | RM | 8770 |
 | CLion | CL | 8771 |
 | PhpStorm | PS | 8772 |
+
+The offset only applies while the settings keep the default port 8765.
+A port entered in the settings is used as-is, for every IDE.
+If the port is busy, the server falls back to the next free port (up to 9 ports higher); see below how to find the port actually in use.
+
+#### Finding the Port in Use
+
+- **Settings → Tools → Diagrams.net Integration** shows the server status with the actual port.
+- The IDE log (`idea.log`) contains a line `MCP server started successfully on port <port>`.
+- Terminals opened inside the IDE see it as `DIAGRAMS_NET_MCP_PORT_CURRENT`.
+
+#### Clients Outside the IDE
+
+`DIAGRAMS_NET_MCP_PORT_CURRENT` only exists in terminals opened inside the IDE.
+A client started elsewhere (e.g. a separate terminal) falls back to 8765, which only matches IntelliJ IDEA.
+Register one fixed entry per IDE instead, using the ports from the table above:
+
+```bash
+claude mcp add --transport http diagrams-net-idea http://localhost:8765/mcp
+claude mcp add --transport http diagrams-net-webstorm http://localhost:8766/mcp
+claude mcp add --transport http diagrams-net-pycharm http://localhost:8767/mcp
+```
 
 #### Environment Variables
 
