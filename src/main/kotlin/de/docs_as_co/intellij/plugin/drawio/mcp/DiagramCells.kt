@@ -113,14 +113,19 @@ class DiagramCells private constructor(private val doc: Document) {
             if (change.parent != null && change.parent !in byId) throw CellException("Parent not found on page '$page': ${change.parent}")
             if (change.parent == change.id) throw CellException("A cell cannot be its own parent: ${change.id}")
         }
-        // The parents after all changes must not form a cycle; draw.io's ancestor checks would hang on one.
+        // draw.io applies the moves one by one, and its ancestor checks hang as soon as one of them closes a cycle,
+        // even if a later move would open it again. So check each move in request order.
         val parents = byId.mapValues { (_, node) -> mxCellOf(node).getAttribute("parent") }.toMutableMap()
-        for (change in changes) change.parent?.let { parents[change.id] = it }
-        for (change in changes.filter { it.parent != null }) {
+        for (change in changes) {
+            val parent = change.parent ?: continue
+            parents[change.id] = parent
             val seen = mutableSetOf(change.id)
-            var current = parents[change.id]
+            var current: String? = parent
             while (!current.isNullOrEmpty()) {
-                if (!seen.add(current)) throw CellException("Moving ${change.id} would create a parent cycle via $current")
+                if (!seen.add(current)) {
+                    throw CellException("Moving ${change.id} would create a parent cycle via $current " +
+                        "(changes are applied in the given order; move a cell out of the other one first)")
+                }
                 current = parents[current]
             }
         }
