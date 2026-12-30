@@ -265,7 +265,7 @@ class DiagramMcpHttpServer(private val port: Int, private val service: DiagramMc
             )
         )
 
-        val result = mapOf("tools" to tools + CELL_TOOLS)
+        val result = mapOf("tools" to tools + OPEN_TOOLS + CELL_TOOLS)
         return mcpSuccessResponse(id, result)
     }
 
@@ -291,6 +291,8 @@ class DiagramMcpHttpServer(private val port: Int, private val service: DiagramMc
             "list_diagrams" -> handleMcpListDiagrams(id)
             "get_diagram_by_id" -> handleMcpGetDiagram(id, arguments)
             "update_diagram" -> handleMcpUpdateDiagram(id, arguments)
+            "open_diagram" -> handleMcpOpenDiagram(id, arguments)
+            "close_diagram" -> handleMcpCloseDiagram(id, arguments)
             "list_pages", "list_cells", "update_cells", "add_cell" -> handleCellTool(id, toolName, arguments)
             else -> mcpErrorResponse(id, JsonRpcError.INVALID_PARAMS, "Unknown tool: $toolName")
         }
@@ -313,7 +315,7 @@ class DiagramMcpHttpServer(private val port: Int, private val service: DiagramMc
         }
 
         val text = if (diagrams.isEmpty()) {
-            "No diagrams are currently open in the IDE."
+            "No diagrams are currently open in the IDE. Use open_diagram to open one."
         } else {
             val sb = StringBuilder("Open diagrams (${diagrams.size}):\n")
             diagrams.forEach { diagram ->
@@ -448,6 +450,35 @@ class DiagramMcpHttpServer(private val port: Int, private val service: DiagramMc
         )
         return mcpSuccessResponse(id, result)
     }
+
+    /**
+     * MCP tool: open_diagram. Only files inside the projects open in this IDE (see [DiagramPathGuard]).
+     */
+    private fun handleMcpOpenDiagram(id: Any?, arguments: JsonObject?): Response {
+        val path = arguments?.optString("path")
+            ?: return mcpErrorResponse(id, JsonRpcError.INVALID_PARAMS, "Missing required argument 'path'")
+        return try {
+            val opened = service.openDiagram(path)
+            val state = if (opened.alreadyOpen) "was already open" else "opened"
+            toolText(id, "Diagram '${opened.ref.file.name}' $state. ID: ${opened.id}, Path: ${opened.ref.file.path}, " +
+                "Project: ${opened.ref.project.name}")
+        } catch (e: DiagramPathGuard.RefusedException) {
+            toolText(id, e.message ?: "Refused", isError = true)
+        }
+    }
+
+    /**
+     * MCP tool: close_diagram
+     */
+    private fun handleMcpCloseDiagram(id: Any?, arguments: JsonObject?): Response {
+        val diagramId = arguments?.optString("id")
+            ?: return mcpErrorResponse(id, JsonRpcError.INVALID_PARAMS, "Missing required argument 'id'")
+        return if (service.closeDiagram(diagramId)) toolText(id, "Diagram $diagramId closed.")
+            else toolText(id, "Diagram not found with ID: $diagramId", isError = true)
+    }
+
+    private fun toolText(id: Any?, text: String, isError: Boolean = false): Response = mcpSuccessResponse(id,
+        mapOf("content" to listOf(mapOf("type" to "text", "text" to text))) + (if (isError) mapOf("isError" to true) else emptyMap()))
 
     /**
      * MCP tools list_pages, list_cells, update_cells, add_cell: work on single cells of one page
@@ -748,6 +779,30 @@ class DiagramMcpHttpServer(private val port: Int, private val service: DiagramMc
         private fun prop(type: String, description: String) = mapOf("type" to type, "description" to description)
         private val DIAGRAM_ID = prop("string", "The diagram ID (obtained from list_diagrams); the diagram must be open")
         private val PAGE = prop("string", "Page id or page name (see list_pages)")
+
+        /** Tools to open and close diagrams, so clients can work on files that are not open yet. */
+        val OPEN_TOOLS = listOf(
+            mapOf(
+                "name" to "open_diagram",
+                "description" to "Open a diagram file in the diagrams.net editor of this IDE and return its diagram ID " +
+                    "once the editor is ready (or the ID of the already open editor). Only diagram files inside the " +
+                    "projects open in this IDE can be opened; relative paths are resolved against the project roots.",
+                "inputSchema" to mapOf(
+                    "type" to "object",
+                    "properties" to mapOf("path" to prop("string", "Absolute path, or path relative to a project root")),
+                    "required" to listOf("path")
+                )
+            ),
+            mapOf(
+                "name" to "close_diagram",
+                "description" to "Close the editor of an open diagram.",
+                "inputSchema" to mapOf(
+                    "type" to "object",
+                    "properties" to mapOf("id" to DIAGRAM_ID),
+                    "required" to listOf("id")
+                )
+            )
+        )
 
         /** Tools for single cells of one page, so clients don't need the whole file. */
         val CELL_TOOLS = listOf(

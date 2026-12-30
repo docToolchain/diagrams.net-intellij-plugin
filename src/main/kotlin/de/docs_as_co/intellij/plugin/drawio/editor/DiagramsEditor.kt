@@ -309,6 +309,9 @@ class DiagramsEditor(private val project: Project, private val file: VirtualFile
     @Volatile
     private var lastLoadedXml: String? = null
 
+    /** Resolves once diagrams.net has started in the editor and can take messages. */
+    fun ready(): org.jetbrains.concurrency.Promise<Unit> = view.initialized()
+
     /** The newest known content: the last edit in the editor, else the last MCP load, else null. */
     fun getCurrentXml(): String? = view.xmlContent.value ?: lastLoadedXml
 
