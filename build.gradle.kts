@@ -19,13 +19,16 @@ plugins {
 }
 
 group = properties("pluginGroup").get()
-version = properties("pluginVersion").get() + localVersionSuffix()
+val localVersion = localVersionSuffix()
+version = properties("pluginVersion").get() + localVersion
 
 /**
  * With `localVersionLabel` set (e.g. `ORG_GRADLE_PROJECT_localVersionLabel=gerd`), local builds get a version
  * that identifies them: `<pluginVersion>-<label>.<commit count>.<commit>.m<main commit>[.dirty]`.
  * The commit count orders builds, `m<...>` is the merge base with origin/main.
  * Without the label (CI, releases) the version is just `pluginVersion`.
+ * Untracked files count as changes too; ignored files do not.
+ * Labelled builds cannot be signed or published.
  */
 fun localVersionSuffix(): String {
     val label = properties("localVersionLabel").orNull?.takeIf { it.isNotBlank() } ?: return ""
@@ -40,7 +43,7 @@ fun localVersionSuffix(): String {
     val count = git("rev-list", "--count", "HEAD") ?: return "-$label"
     val head = git("rev-parse", "--short", "HEAD")
     val main = git("merge-base", "--", "HEAD", "origin/main")?.take(7)
-    val dirty = git("status", "--porcelain", "--untracked-files=no") != null
+    val dirty = git("status", "--porcelain") != null
     return "-" + listOfNotNull(label, count, head, main?.let { "m$it" }, "dirty".takeIf { dirty }).joinToString(".")
 }
 
@@ -138,6 +141,19 @@ intellijPlatform {
 }
 
 tasks {
+    // A labelled local version must never reach the Marketplace
+    listOf("signPlugin", "publishPlugin").forEach { name ->
+        named(name) {
+            val suffix = localVersion
+            val fullVersion = version.toString()
+            doFirst {
+                if (suffix.isNotEmpty()) {
+                    throw GradleException("Refusing to $name the local version $fullVersion: unset localVersionLabel")
+                }
+            }
+        }
+    }
+
     patchPluginXml {
         sinceBuild = "262.8665"
         untilBuild = provider { null }
@@ -191,6 +207,7 @@ tasks.register<Exec>("runTestIde") {
     group = "intellij platform"
     description = "Run an external IDE with isolated test configuration and the built plugin"
     dependsOn("buildPlugin")
+    val builtPluginZip = tasks.named<Zip>("buildPlugin").flatMap { it.archiveFile }
 
     // This task is not compatible with configuration cache because it needs
     // to evaluate properties at execution time (e.g., testIdePath from command line)
@@ -355,11 +372,10 @@ tasks.register<Exec>("runTestIde") {
         pluginsDir.listFiles()?.forEach { it.deleteRecursively() }
 
         // Install built plugin
-        val pluginZip = fileTree(layout.buildDirectory.dir("distributions")) {
-            include("*.zip")
-        }.files.firstOrNull()
+        // The ZIP of this build: build/distributions keeps ZIPs of older versions, too
+        val pluginZip = builtPluginZip.get().asFile
 
-        if (pluginZip != null) {
+        if (pluginZip.exists()) {
             println("Installing plugin from: ${pluginZip.name}")
             copy {
                 from(zipTree(pluginZip))
@@ -371,7 +387,7 @@ tasks.register<Exec>("runTestIde") {
                 println("Plugin installed to: ${installedPlugin.absolutePath}")
             }
         } else {
-            throw GradleException("No plugin ZIP found in build/distributions/ - run buildPlugin first")
+            throw GradleException("Plugin ZIP $pluginZip not found - run buildPlugin first")
         }
 
         // Create disabled_plugins.txt to prevent loading marketplace plugin from user's config
