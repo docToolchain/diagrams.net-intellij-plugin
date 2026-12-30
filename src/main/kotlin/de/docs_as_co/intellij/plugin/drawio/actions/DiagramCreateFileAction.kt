@@ -64,9 +64,14 @@ class DiagramCreateFileAction : CreateFileFromTemplateAction("diagrams.net File"
 
     /**
      * New images get the double extension `.drawio.<extension>`, which marks them as diagrams without looking at
-     * their content. A name that already ends with `.<extension>` is kept as the user typed it.
+     * their content. A name that already ends with `.<extension>` is kept as the user typed it,
+     * and a name ending with `.drawio` or `.dio` only gets `.<extension>`.
      */
     private fun diagramFileName(name: String, extension: String): String =
-        if (name.endsWith(".$extension")) name else withExtension(name, "drawio.$extension")
+        when {
+            name.endsWith(".$extension") -> name
+            name.endsWith(".drawio") || name.endsWith(".dio") -> "$name.$extension"
+            else -> "$name.drawio.$extension"
+        }
 
 }
