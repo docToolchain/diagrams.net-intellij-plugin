@@ -2,6 +2,7 @@ import org.jetbrains.changelog.Changelog
 import org.jetbrains.changelog.markdownToHTML
 import org.jetbrains.intellij.platform.gradle.TestFrameworkType
 import org.jetbrains.intellij.platform.gradle.tasks.VerifyPluginTask
+import java.util.concurrent.TimeUnit
 
 fun properties(key: String) = providers.gradleProperty(key)
 fun environment(key: String) = providers.environmentVariable(key)
@@ -183,8 +184,14 @@ val uiTestPlatformVersions = properties("uiTestPlatformVersions").orElse(propert
 /** The first container engine on the PATH that answers, or null. */
 fun containerEngine(): String? = listOf("docker", "podman").firstOrNull { engine ->
     try {
-        ProcessBuilder(engine, "info").redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD)
-            .start().waitFor() == 0
+        val process = ProcessBuilder(engine, "info").redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start()
+        // A hanging engine (e.g. Docker Desktop still starting) must not block the build
+        if (process.waitFor(10, TimeUnit.SECONDS)) {
+            process.exitValue() == 0
+        } else {
+            process.destroyForcibly()
+            false
+        }
     } catch (e: java.io.IOException) {
         false
     }

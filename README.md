@@ -87,7 +87,7 @@ To run them in other IDEs, pass comma-separated build numbers:
 
 If Docker or Podman is available, `uiTest` runs the tests in a Linux container on a virtual display (`scripts/ui-test-container.sh`).
 No IDE window opens, and the test reports and IDE logs land in `build/ui-test/<build>/`.
-The first run downloads the container image, Gradle and the IDEs; they are cached in the container volumes `diagrams-net-ui-test-gradle` and `diagrams-net-ui-test-work`.
+The first run downloads the container image, Gradle and the IDEs; they are cached in the container volumes `diagrams-net-ui-test-gradle` (shared) and `diagrams-net-ui-test-work-<checksum of the checkout path>` (one per checkout, so several worktrees can run the UI tests at the same time).
 
 Without a container engine, `uiTest` runs the tests directly (`scripts/ui-test-local.sh`), and IDE windows open.
 To always run them directly, switch the container off:
