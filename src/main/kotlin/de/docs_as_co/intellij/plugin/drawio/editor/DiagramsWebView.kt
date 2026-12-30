@@ -96,9 +96,9 @@ class DiagramsWebView(lifetime: Lifetime, uiTheme: String, uiMode: String) : Bas
         return result
     }
 
-    fun exportSvg() : Promise<String> {
+    fun exportSvg(allPages: Boolean = false) : Promise<String> {
         val result = AsyncPromise<String>()
-        send(OutgoingMessage.Request.Export(OutgoingMessage.Request.Export.XMLSVG)).then  { response ->
+        send(OutgoingMessage.Request.Export(OutgoingMessage.Request.Export.XMLSVG, allPages)).then  { response ->
             val data = (response as IncomingMessage.Response.Export).data
             val payload = data.split(",")[1]
             val decodedBytes = Base64.getDecoder().decode(payload)

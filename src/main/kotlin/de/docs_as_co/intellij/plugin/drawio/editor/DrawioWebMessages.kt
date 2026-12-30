@@ -12,7 +12,8 @@ sealed class OutgoingMessage {
          */
         var requestId: String? = null
 
-        data class Export(val format: String) : Request() {
+        /** @param allPages render every page into the SVG (each addressable as #<page name>), not only the current one */
+        data class Export(val format: String, val allPages: Boolean = false) : Request() {
             companion object {
                 val HTML = "html"
                 val XMLPNG = "xmlpng"

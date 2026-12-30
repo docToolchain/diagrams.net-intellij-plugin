@@ -87,6 +87,12 @@ class DiagramsEditor(private val project: Project, private val file: VirtualFile
         }
     }
 
+    /**
+     * A multi-page SVG renders all its pages, each addressable as #<page name>, like the export of the
+     * drawio CLI with --all-pages. A single page keeps the plain SVG it always had.
+     */
+    private fun hasSeveralPages(xml: String) = Regex("<diagram[\\s>]").findAll(xml).take(2).count() > 1
+
     private fun uiThemeFromConfig(): DiagramsUiTheme {
         return DiagramsApplicationSettings.instance.getDiagramsSettings().uiTheme
     }
@@ -123,7 +129,7 @@ class DiagramsEditor(private val project: Project, private val file: VirtualFile
                 val isPNGFile = file.name.endsWith(".png")
                 if ( isSVGFile ) {
                     //ignore the xml payload and ask for an exported svg
-                    view.exportSvg().then{ data: String ->
+                    view.exportSvg(hasSeveralPages(xml)).then{ data: String ->
                         val content = xmlHeader + SvgColors.lightOnly(data)
                         saveFile(content.toByteArray(charset("utf-8")), pending = true)
                     }.onError { pendingSaves.decrementAndGet() }
@@ -340,7 +346,7 @@ class DiagramsEditor(private val project: Project, private val file: VirtualFile
             LOG.info("updateAndSaveXmlContent: Load complete, now exporting/saving")
             // Now that the content is loaded, trigger the appropriate save operation
             if (isSVGFile) {
-                view.exportSvg().then { data: String ->
+                view.exportSvg(hasSeveralPages(xml)).then { data: String ->
                     LOG.info("updateAndSaveXmlContent: SVG export complete, saving ${data.length} bytes")
                     val content = xmlHeader + SvgColors.lightOnly(data)
                     saveFile(content.toByteArray(charset("utf-8")))
