@@ -50,6 +50,19 @@ class DiagramCreateFileActionTest : BasePlatformTestCase() {
         }
     }
 
+    /** Like other "New File" actions, a name with slashes creates the missing directories. */
+    fun testCreatesSubdirectoriesFromTheName() {
+        for ((name, template, expected) in listOf(
+            Triple("docs/arch", "xml", "diagrams/docs/arch.drawio"),
+            Triple("docs/svg/arch", "editable-svg", "diagrams/docs/svg/arch.svg"),
+            Triple("docs/png/arch", "editable-png", "diagrams/docs/png/arch.png"),
+        )) {
+            val file = create(name, template)
+            assertNotNull("$template: no file", file)
+            assertTrue("$template: ${file!!.virtualFile.path}", file.virtualFile.path.endsWith("/$expected"))
+        }
+    }
+
     fun testCreateEditablePngDiagram() {
         val file = create("architecture", "editable-png")
         assertNotNull(file)
