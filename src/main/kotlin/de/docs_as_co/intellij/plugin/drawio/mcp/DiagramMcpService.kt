@@ -4,9 +4,17 @@ import com.intellij.openapi.Disposable
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.diagnostic.Logger
+import com.intellij.openapi.fileEditor.FileEditorManager
 import com.intellij.openapi.project.Project
+import com.intellij.openapi.project.ProjectManager
+import com.intellij.openapi.roots.ProjectRootManager
+import com.intellij.openapi.vfs.LocalFileSystem
 import com.intellij.openapi.vfs.VirtualFile
+import de.docs_as_co.intellij.plugin.drawio.DiagramsFileUtil
 import de.docs_as_co.intellij.plugin.drawio.editor.DiagramsEditor
+import java.nio.file.Path
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import de.docs_as_co.intellij.plugin.drawio.settings.DiagramsApplicationSettings
 import java.util.concurrent.ConcurrentHashMap
 
@@ -283,6 +291,70 @@ class DiagramMcpService : Disposable {
             LOG.error("Failed to create diagram: $relativePath", e)
             null
         }
+    }
+
+    /** Result of [openDiagram]. */
+    data class OpenedDiagram(val ref: DiagramEditorReference, val id: String, val alreadyOpen: Boolean)
+
+    /**
+     * Open a diagram file in the diagrams.net editor, limited to files inside a content root
+     * of a project open in this IDE (see [DiagramPathGuard]). Returns once the editor is ready.
+     * Must not be called on the EDT.
+     * @throws DiagramPathGuard.RefusedException if the file may not or cannot be opened
+     */
+    fun openDiagram(path: String, timeoutMillis: Long = 30_000): OpenedDiagram {
+        val app = ApplicationManager.getApplication()
+        val projects = ProjectManager.getInstance().openProjects.filter { !it.isDisposed }
+        val roots = app.runReadAction<List<DiagramPathGuard.Root>> {
+            projects.flatMap { project -> projectRoots(project).map { DiagramPathGuard.Root(project.name, it, project) } }
+        }
+        val allowed = DiagramPathGuard.resolve(path, roots)
+        val project = allowed.root.owner as Project
+        val file = LocalFileSystem.getInstance().refreshAndFindFileByNioFile(allowed.file)
+            ?: throw DiagramPathGuard.RefusedException("File not found: '$path'")
+        if (!app.runReadAction<Boolean> { DiagramsFileUtil.isDiagramsFile(file) }) {
+            throw DiagramPathGuard.RefusedException("'$path' is not a diagrams.net diagram")
+        }
+
+        val id = DiagramsEditor.generateEditorId(file)
+        getEditor(id)?.let { return OpenedDiagram(it, id, alreadyOpen = true) }
+
+        app.invokeAndWait {
+            FileEditorManager.getInstance(project).openFile(file, true)
+        }
+        val deadline = System.currentTimeMillis() + timeoutMillis
+        var ref = getEditor(id)
+        while (ref == null && System.currentTimeMillis() < deadline) {
+            Thread.sleep(50)
+            ref = getEditor(id)
+        }
+        ref ?: throw DiagramPathGuard.RefusedException("'$path' was opened, but not in the diagrams.net editor")
+        try {
+            ref.editor.ready().blockingGet((deadline - System.currentTimeMillis()).coerceAtLeast(1).toInt(), TimeUnit.MILLISECONDS)
+        } catch (e: TimeoutException) {
+            throw DiagramPathGuard.RefusedException("The diagrams.net editor for '$path' did not start in time")
+        }
+        return OpenedDiagram(ref, id, alreadyOpen = false)
+    }
+
+    /**
+     * Close the editor of an open diagram. Must not be called on the EDT.
+     * @return false if no diagram with this id is open
+     */
+    fun closeDiagram(id: String): Boolean {
+        val ref = getEditor(id) ?: return false
+        ApplicationManager.getApplication().invokeAndWait {
+            if (!ref.project.isDisposed) FileEditorManager.getInstance(ref.project).closeFile(ref.file)
+        }
+        return true
+    }
+
+    /** The local content roots of a project, or its base directory if it has none. */
+    private fun projectRoots(project: Project): List<Path> {
+        val roots = ProjectRootManager.getInstance(project).contentRoots
+            .filter { it.isInLocalFileSystem }
+            .map { it.toNioPath() }
+        return roots.ifEmpty { listOfNotNull(project.basePath?.let { Path.of(it) }) }
     }
 
     /**
