@@ -187,6 +187,17 @@ class DiagramCells private constructor(private val doc: Document) {
     }
 
     /** The whole file as mxfile XML; the changed page is stored uncompressed. */
+    /** Replace the content of one page with [graphModelXml] (an `<mxGraphModel>`), keeping its id and name. */
+    fun replacePage(page: String, graphModelXml: String) {
+        val target = page(page)
+        val model = parse(graphModelXml).documentElement
+        if (model.tagName != "mxGraphModel") throw CellException("Expected <mxGraphModel>, got <${model.tagName}>")
+        val diagram = diagrams()[pages().indexOf(target)]
+        while (diagram.firstChild != null) diagram.removeChild(diagram.firstChild)
+        diagram.appendChild(doc.importNode(model, true))
+        doc.documentElement.setAttribute("compressed", "false")
+    }
+
     fun toXml(): String {
         val transformer = TransformerFactory.newInstance().newTransformer()
         transformer.setOutputProperty(OutputKeys.OMIT_XML_DECLARATION, "yes")
@@ -227,6 +238,34 @@ class DiagramCells private constructor(private val doc: Document) {
         children(cell, "mxGeometry").firstOrNull { it.getAttribute("as") == "geometry" }
 
     companion object {
+        /**
+         * The new content of a file for MCP's update_diagram.
+         * A whole `<mxfile>` replaces the file as it is. An `<mxGraphModel>` replaces one page of [currentMxfile]:
+         * the given [page], or the only page of a single-page file. A multi-page file without [page] is refused,
+         * as replacing it with one page would silently drop all other pages.
+         */
+        fun updateDiagram(currentMxfile: String, xml: String, page: String?): String {
+            val trimmed = xml.trim()
+            if (trimmed.startsWith("<mxfile")) {
+                if (page != null) throw CellException("'page' needs an <mxGraphModel> with the content of that page, not a whole <mxfile>")
+                return trimmed
+            }
+            if (!trimmed.startsWith("<mxGraphModel")) throw CellException("Expected <mxGraphModel> or <mxfile> XML")
+            val cells = parseFile(currentMxfile)
+            val pages = cells.pages()
+            val target = when {
+                page != null -> page
+                pages.size == 1 -> pages.single().id
+                pages.isEmpty() -> throw CellException("The diagram has no page")
+                else -> throw CellException(
+                    "The diagram has ${pages.size} pages (${pages.joinToString { "${it.id} (${it.name})" }}). " +
+                        "Pass 'page' to replace one of them, or a whole <mxfile> with all pages."
+                )
+            }
+            cells.replacePage(target, trimmed)
+            return cells.toXml()
+        }
+
         fun parseFile(mxfileXml: String): DiagramCells {
             val doc = parse(mxfileXml)
             val rootName = doc.documentElement.tagName
