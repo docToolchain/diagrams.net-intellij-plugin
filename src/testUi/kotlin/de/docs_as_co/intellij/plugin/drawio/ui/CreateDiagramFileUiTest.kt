@@ -48,16 +48,16 @@ class CreateDiagramFileUiTest {
             ideFrame { waitForIndicators(5.minutes) }
             // The dialog lists "Editable SVG file", "Editable PNG file" and "XML file"; Down moves through the kinds.
             createDiagram("svg-diagram", downs = 0)
-            waitForFile(project.resolve("svg-diagram.svg"))
+            waitForFile(project.resolve("svg-diagram.drawio.svg"))
             createDiagram("png-diagram", downs = 1)
-            waitForFile(project.resolve("png-diagram.png"))
+            waitForFile(project.resolve("png-diagram.drawio.png"))
             createDiagram("xml-diagram", downs = 2)
             waitForFile(project.resolve("xml-diagram.drawio"))
         }
 
-        assertTrue(project.resolve("svg-diagram.svg").readText().contains("<svg"))
+        assertTrue(project.resolve("svg-diagram.drawio.svg").readText().contains("<svg"))
         assertTrue(project.resolve("xml-diagram.drawio").readText().contains("<mxfile"))
-        assertTrue(project.resolve("png-diagram.png").fileSize() > 0)
+        assertTrue(project.resolve("png-diagram.drawio.png").fileSize() > 0)
         val log = context.paths.testHome.walk().filter { it.fileName.toString() == "idea.log" }.joinToString("\n") { it.readText() }
         assertTrue(!log.contains("Unknown bundled file template"), "The IDE log reports an unknown file template")
     }
