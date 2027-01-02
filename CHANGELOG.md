@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- Diagrams changed on disk by another tool (e.g. a CLI) are reloaded in the open editor; an edit that is still being saved is kept (#7).
+
 ## 0.2.8 - 2026-08-14
 
 ### Fixed
